@@ -1,0 +1,16 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Names for the contracts of the inner functions, which hash one message or eight at once.
+
+from Prim.Native.Nat use ℕ
+from Rattle.sha256.specs.Fips use add, k256, schedule
+from std.List use List, map, zip_with
+
+-- What lane `k` holds of a list of vectors
+abbrev pub row {ℓ} : {A : Type ℓ} → (A → ℕ → ℕ) → ℕ → List A → List ℕ
+row at k xs = map (λ x. at x k) xs
+
+-- The message schedule of a block, with the constants added
+abbrev pub keyed : List ℕ → List ℕ
+keyed m = zip_with add (schedule 64 m) k256

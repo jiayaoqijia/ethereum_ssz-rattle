@@ -1,0 +1,34 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Names for the contracts of the inner functions on hash trees.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌^◌
+from Rattle.ssz.specs.Merkle use both, zero_chunk
+from native.List use drop, get_or
+from std.List use List
+from std.Option use Option, none, some
+
+-- A function's answer: a value of which `Picks` holds, or nothing just if the input doesn't fit.
+abbrev pub Gives : {A : Type 0} (Fits : Type 0) (Picks : A → Type 0) → Option A → Type 0
+Gives Fits Picks (some value) = Fits × Picks value
+Gives Fits _ none = Fits → ⊥
+
+-- The root of a tree of zeros
+abbrev pub zeros : ℕ → List ℕ
+zeros zero = zero_chunk
+zeros (suc depth) = both (zeros depth) (zeros depth)
+
+-- What `root` becomes when it goes up by `count` rows, from `height` on, with zeros to its right
+abbrev pub lifted : List ℕ → (height count : ℕ) → List ℕ
+lifted root height zero = root
+lifted root height (suc count) = lifted (both root (zeros height)) (suc height) count
+
+-- The root of a tree over the first `2 ^ depth` of these nodes, where `spare` stands in for the missing ones
+abbrev pub tree : List ℕ → ℕ → List (List ℕ) → List ℕ
+tree spare zero nodes = get_or nodes 0 spare
+tree spare (suc depth) nodes = both (tree spare depth nodes) (tree spare depth (drop (2 ^ depth) nodes))
+
+-- Node `i` of the row at a height
+abbrev pub node : (height i : ℕ) → List (List ℕ) → List ℕ
+node height i leaves = tree zero_chunk height (drop (i * 2 ^ height) leaves)

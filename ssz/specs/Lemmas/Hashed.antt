@@ -1,0 +1,159 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Why hashing row by row gives the standard's root, and why a branch leads there.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.sha256.specs.Fips use sha256
+from Rattle.sha256.specs.Nodes use joined, parents
+from Rattle.ssz.specs.Merkle use both, chunk_at, climb, merkleize, step, tree_root, zero_chunk
+from Rattle.ssz.specs.Trees use lifted, node, tree, zeros
+from native.Bool use eqb
+from native.List use
+    drop, drop-append, drop-drop, drop-nil, drop-replicate, drop-take, get_or, get_or-append, get_or-drop, get_or-take,
+    length, replicate, take
+from native.Nat use div-div-eq-div-mul
+from std.Bool use cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub doubled : (n : ℕ) → 2 ^ suc n ≡ 2 * 2 ^ n
+doubled n = omega
+
+positive : (n : ℕ) → 1 ≤ 2 ^ n
+positive zero = omega
+positive (suc n) = omega (positive n, doubled n)
+
+-- ---- The standard's tree
+
+-- Only the first `2 ^ depth` nodes count.
+pub enough : (spare : List ℕ) (depth n : ℕ) (nodes : List (List ℕ)) → 2 ^ depth ≤ n →
+    tree spare depth (take n nodes) ≡ tree spare depth nodes
+enough spare zero n nodes fits = get_or-take n nodes 0 spare (omega fits)
+enough spare (suc depth) n nodes fits =
+    let twice = doubled depth in
+    let some = positive depth in
+    ap₂ both (enough spare depth n nodes (omega only (twice, fits)))
+      (ap (tree spare depth) (drop-take (2 ^ depth) n nodes)
+        ∙ enough spare depth (n - 2 ^ depth) (drop (2 ^ depth) nodes) (omega only (twice, fits)))
+
+pub of_leaves : (depth : ℕ) (leaves : List (List ℕ)) → tree_root depth leaves ≡ tree zero_chunk depth leaves
+of_leaves zero leaves = refl
+of_leaves (suc depth) leaves =
+    ap₂ both (of_leaves depth (take (2 ^ depth) leaves) ∙ enough zero_chunk depth (2 ^ depth) leaves omega)
+      (of_leaves depth (drop (2 ^ depth) leaves))
+
+first : (spare : List ℕ) (nodes : List (List ℕ)) (n : ℕ) → get_or (nodes ++ replicate n spare) 0 spare ≡ get_or nodes 0 spare
+unfolding replicate
+first spare [] zero = refl
+first spare [] (suc n) = refl
+first spare (x ∷ nodes) n = refl
+
+-- The padding makes no difference.
+padded : (spare : List ℕ) (depth : ℕ) (nodes : List (List ℕ)) (n : ℕ) →
+    tree spare depth (nodes ++ replicate n spare) ≡ tree spare depth nodes
+padded spare zero nodes n = first spare nodes n
+padded spare (suc depth) nodes n =
+    let k : ℕ = 2 ^ depth in
+    let right : drop k (nodes ++ replicate n spare) ≡ drop k nodes ++ replicate (n - (k - length nodes)) spare =
+      drop-append k nodes (replicate n spare) ∙ ap (λ l. drop k nodes ++ l) (drop-replicate (k - length nodes) n spare) in
+    ap₂ both (padded spare depth nodes n)
+      (ap (tree spare depth) right ∙ padded spare depth (drop k nodes) (n - (k - length nodes)))
+
+pub merkleize-is : (depth : ℕ) (chunks : List (List ℕ)) → merkleize depth chunks ≡ tree zero_chunk depth chunks
+merkleize-is depth chunks =
+    of_leaves depth (chunks ++ replicate (2 ^ depth - length chunks) zero_chunk)
+    ∙ padded zero_chunk depth chunks (2 ^ depth - length chunks)
+
+-- ---- Row by row
+
+parents-drop : (k : ℕ) (nodes : List (List ℕ)) (spare : List ℕ) →
+    parents (drop (2 * k) nodes) spare ≡ drop k (parents nodes spare)
+parents-drop zero nodes spare = refl
+parents-drop (suc k) [] spare = ap (λ l. parents l spare) (drop-nil (2 * suc k))
+parents-drop (suc k) (a ∷ []) spare =
+    let at : 2 * suc k ≡ suc (suc (2 * k)) = omega in
+    ap (λ n. parents (drop n (a ∷ [])) spare) at ∙ sym (drop-nil k)
+parents-drop (suc k) (a ∷ b ∷ nodes) spare =
+    let at : 2 * suc k ≡ suc (suc (2 * k)) = omega in
+    ap (λ n. parents (drop n (a ∷ b ∷ nodes)) spare) at ∙ parents-drop k nodes spare
+
+-- A tree has the root of a tree over the parents.
+pub up : (spare : List ℕ) (depth : ℕ) (nodes : List (List ℕ)) →
+    tree spare (suc depth) nodes ≡ tree (both spare spare) depth (parents nodes spare)
+up spare zero [] = refl
+up spare zero (a ∷ []) = refl
+up spare zero (a ∷ b ∷ nodes) = refl
+up spare (suc depth) nodes =
+    ap₂ both (up spare depth nodes)
+      (up spare depth (drop (2 ^ suc depth) nodes)
+        ∙ ap (λ n. tree (both spare spare) depth (parents (drop n nodes) spare)) (doubled depth)
+        ∙ ap (tree (both spare spare) depth) (parents-drop (2 ^ depth) nodes spare))
+
+pub of_nothing : (height depth : ℕ) → tree (zeros height) depth [] ≡ zeros (depth + height)
+of_nothing height zero = ap zeros same
+  where
+    same : height ≡ zero + height
+    same = omega
+of_nothing height (suc depth) =
+    let next : suc (depth + height) ≡ suc depth + height = omega in
+    let rest : tree (zeros height) depth (drop (2 ^ depth) []) ≡ zeros (depth + height) =
+      ap (tree (zeros height) depth) (drop-nil (2 ^ depth)) ∙ of_nothing height depth in
+    ap₂ both (of_nothing height depth) rest ∙ ap zeros next
+
+pub of_one : (height depth : ℕ) (root : List ℕ) → tree (zeros height) depth [ root ] ≡ lifted root height depth
+of_one height zero root = refl
+of_one height (suc depth) root = up (zeros height) depth [ root ] ∙ of_one (suc height) depth (both root (zeros height))
+
+pub zeros-lifted : (height depth : ℕ) → lifted (zeros height) height depth ≡ zeros (depth + height)
+zeros-lifted height zero = ap zeros same
+  where
+    same : height ≡ zero + height
+    same = omega
+zeros-lifted height (suc depth) =
+    let next : depth + suc height ≡ suc depth + height = omega in
+    zeros-lifted (suc height) depth ∙ ap zeros next
+
+-- ---- Branches
+
+pub climb-more : (leaf : List ℕ) (branch : List (List ℕ)) (sibling : List ℕ) (index : ℕ) →
+    climb leaf (branch ++ [ sibling ]) index ≡ step (climb leaf branch index) sibling (index / 2 ^ length branch)
+climb-more leaf [] sibling index =
+    let same : index ≡ index / 2 ^ 0 = omega in ap (step leaf sibling) same
+climb-more leaf (s ∷ branch) sibling index =
+    let same : index / 2 / 2 ^ length branch ≡ index / 2 ^ suc (length branch) =
+      div-div-eq-div-mul index 2 (2 ^ length branch) ∙ ap (λ n. index / n) (sym (doubled (length branch))) in
+    climb-more (step leaf s index) branch sibling (index / 2)
+    ∙ ap (step (climb (step leaf s index) branch (index / 2)) sibling) same
+
+-- Two neighbours give the node above them.
+pub above : (height i : ℕ) (leaves : List (List ℕ)) →
+    both (node height (2 * i) leaves) (node height (2 * i + 1) leaves) ≡ node (suc height) i leaves
+above height i leaves =
+    let k : ℕ = 2 ^ height in
+    let left : 2 * i * k ≡ i * 2 ^ suc height = grind (doubled height) in
+    let right : (2 * i + 1) * k ≡ i * 2 ^ suc height + k = grind (doubled height) in
+    ap₂ (λ n m. both (tree zero_chunk height (drop n leaves)) (tree zero_chunk height (drop m leaves))) left right
+    ∙ ap (λ l. both (tree zero_chunk height (drop (i * 2 ^ suc height) leaves)) (tree zero_chunk height l))
+      (sym (drop-drop k (i * 2 ^ suc height) leaves))
+
+pub step-odd : (height i : ℕ) (leaves : List (List ℕ)) → i % 2 ≡ 1 →
+    step (node height i leaves) (node height (i - 1) leaves) i ≡ node (suc height) (i / 2) leaves
+step-odd height i leaves odd =
+    let here : i ≡ 2 * (i / 2) + 1 = omega in
+    let beside : i - 1 ≡ 2 * (i / 2) = omega in
+    let test : eqb (i % 2) 1 ≡ true = grind in
+    ap (λ b. cond b (both (node height (i - 1) leaves) (node height i leaves))
+      (both (node height i leaves) (node height (i - 1) leaves))) test
+    ∙ ap₂ (λ n m. both (node height n leaves) (node height m leaves)) beside here ∙ above height (i / 2) leaves
+
+pub step-even : (height i : ℕ) (leaves : List (List ℕ)) → (i % 2 ≡ 1 → ⊥) →
+    step (node height i leaves) (node height (i + 1) leaves) i ≡ node (suc height) (i / 2) leaves
+step-even height i leaves even =
+    let here : i ≡ 2 * (i / 2) = omega in
+    let beside : i + 1 ≡ 2 * (i / 2) + 1 = omega in
+    let test : eqb (i % 2) 1 ≡ false = grind in
+    ap (λ b. cond b (both (node height (i + 1) leaves) (node height i leaves))
+      (both (node height i leaves) (node height (i + 1) leaves))) test
+    ∙ ap₂ (λ n m. both (node height n leaves) (node height m leaves)) here beside ∙ above height (i / 2) leaves

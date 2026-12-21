@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "spec_vectors",
+    o3 = True,
+    deps = [
+        "@rattle//library/std",
+        "//sha256",
+        "//ssz",
+        "//tests/json",
+    ],
+)

@@ -1,0 +1,250 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What holds in the loops of this crate.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ssz.crate.given use
+    roots-impl-ItemLaws-T-for-Merkle-items_root-given,
+    merkle-impl-MerkleLaws-for-Merkle-chunks_of-given,
+    merkle-impl-MerkleLaws-for-Merkle-depth_for-given,
+    merkle-impl-MerkleLaws-for-Merkle-pad-given,
+    merkle-impl-MerkleLaws-for-Merkle-root_at_depth-given,
+    proof-impl-BranchLaws-for-Merkle-branch_of-given,
+    proof-impl-BranchLaws-for-Merkle-climb-given,
+    proof-impl-BranchLaws-for-Merkle-same-given,
+    containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-given,
+    lists-impl-Decode-for-Vec-T-from_ssz_bytes-given, lists-impl-Encode-for-Vec-T-ssz_append-given,
+    lists-impl-Encode-for-Vec-T-ssz_bytes_len-given,
+    bits-pack-given, offsets-impl-TableLaws-a-for-Offsets-a-check-given, offsets-impl-OffsetLaws-for-Reader-vector_offsets-given,
+    merkle-close_spine-given, merkle-merkleize_progressive-given,
+    merkle-next_power_of_two-given, proof-branch_in_progressive-given, proof-progressive_from-given,
+    proof-progressive_index-given, proof-root_from_padded_branch-given,
+    tree-impl-Levels-lift-given, tree-impl-Tree-update_spine-given, tree-join_changed-given
+from Rattle.ssz.crate.proofs.Listed use Picks, Reads, flat, heads, weigh
+from Rattle.ssz.crate.proofs.Pieces use Back, Front
+from Rattle.ssz.crate.proofs.Seen use seen
+from Rattle.ssz.specs use
+    AreRoots, Each, Follow, bodies, bytes_in, chunk_at, climb, lifted, node, serialize_all, slots, table, tree, zero_chunk, zeros
+from RattleGenerated.Prelude use length, take, true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+from std.List use List, map
+
+abbrev pub merkle-next_power_of_two {𝓁} : merkle-next_power_of_two-given {𝓁, _}
+merkle-next_power_of_two = record {
+  loop-power = λ now. 1 ≤ now.power;
+  loop-power-measure = λ now. 2 ^ 64 - now.power;
+}
+
+abbrev pub merkle-merkleize_progressive {𝓁} : merkle-merkleize_progressive-given {𝓁, _}
+merkle-merkleize_progressive = record {
+  loop-rest = λ now. ⊤;
+  loop-rest-measure = λ now. 64 - now.depth;
+}
+
+abbrev pub merkle-close_spine {𝓁} : merkle-close_spine-given {𝓁, _}
+merkle-close_spine = record {
+  loop-i = λ now. now.i ≤ length now.roots.now;
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub proof-root_from_padded_branch {𝓁} : proof-root_from_padded_branch-given {𝓁, _}
+proof-root_from_padded_branch = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.extra - now.i;
+}
+
+abbrev pub proof-branch_in_progressive {𝓁} : proof-branch_in_progressive-given {𝓁, _}
+proof-branch_in_progressive = record {
+  loop-depth = λ now. (now.start ≤ now.position) × (now.depth ≤ 63);
+  loop-depth-measure = λ now. 64 - now.depth;
+  loop-before = λ now. ⊤;
+  loop-before-measure = λ now. length now.before;
+}
+
+abbrev pub proof-progressive_from {𝓁} : proof-progressive_from-given {𝓁, _}
+proof-progressive_from = record {
+  loop-start = λ now. ⊤;
+  loop-start-measure = λ now. 64 - now.depth;
+}
+
+abbrev pub proof-progressive_index {𝓁} : proof-progressive_index-given {𝓁, _}
+proof-progressive_index = record {
+  loop-depth = λ now. now.depth ≤ 63;
+  loop-depth-measure = λ now. 64 - now.depth;
+}
+
+abbrev pub tree-impl-Levels-lift {𝓁} : tree-impl-Levels-lift-given {𝓁, _}
+tree-impl-Levels-lift = record {
+  loop-height = λ now. now.height ≤ 64;
+  loop-height-measure = λ now. 64 - now.height;
+}
+
+abbrev pub tree-join_changed {𝓁} : tree-join_changed-given {𝓁, _}
+tree-join_changed = record {
+  loop-i = λ now. now.kept ≤ now.i;
+  loop-i-measure = λ now. length now.changed - now.i;
+  loop-rest = λ now. ⊤;
+  loop-rest-measure = λ now. length now.rest;
+  loop-pair = λ now. ⊤;
+  loop-pair-measure = λ now. 8 - now.pair;
+  loop-pair-in-Some = λ now. ⊤;
+  loop-pair-in-Some-measure = λ now. 8 - now.pair;
+  loop-parent = λ now. ⊤;
+  loop-parent-measure = λ now. length now.parent-iterator;
+}
+
+abbrev pub tree-impl-Tree-update_spine {𝓁} : tree-impl-Tree-update_spine-given {𝓁, _}
+tree-impl-Tree-update_spine = record {
+  loop-start = λ now.
+    (now.start ≤ now.count) × (now.depth ≤ 63) × (now.part ≤ now.depth) × (now.part ≤ length now.self.old.parts);
+  loop-start-measure = λ now. 64 - now.depth;
+  loop-end = λ now. now.end ≤ length now.rest.now;
+  loop-end-measure = λ now. length now.rest - now.end;
+}
+
+abbrev pub bits-pack {𝓁} : bits-pack-given {𝓁, _}
+bits-pack = record {
+  loop-rest = λ now. ⊤;
+  loop-rest-measure = λ now. length now.rest;
+  loop-i = λ now. (now.i ≤ 8) × (now.i ≤ length now.rest.now);
+  loop-i-measure = λ now. 8 - now.i;
+}
+
+abbrev pub offsets-impl-TableLaws-a-for-Offsets-a-check {𝓁} : offsets-impl-TableLaws-a-for-Offsets-a-check-given {𝓁, _}
+offsets-impl-TableLaws-a-for-Offsets-a-check = record {
+  loop-start = λ now.
+    let end = length now.self.now.bytes.now in
+    (Follow now.first now.after.now end → Follow now.last now.start-iterator end)
+      × (Follow now.last now.start-iterator end → Follow now.first now.after.now end);
+}
+
+abbrev pub offsets-impl-OffsetLaws-for-Reader-vector_offsets {𝓁} : offsets-impl-OffsetLaws-for-Reader-vector_offsets-given {𝓁, _}
+offsets-impl-OffsetLaws-for-Reader-vector_offsets = record {
+  loop-i = λ now.
+    (now.i ≤ now.count) × (4 * now.count ≤ length now.bytes.now)
+      × (length now.rest.now + 4 * now.i ≡ length now.bytes.now)
+      × (now.starts ++ table (now.count - now.i) now.rest.now ≡ table now.count now.bytes.now);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub lists-impl-Encode-for-Vec-T-ssz_bytes_len {𝓁} :
+    (g : _) → lists-impl-Encode-for-Vec-T-ssz_bytes_len-given {𝓁, _} g
+lists-impl-Encode-for-Vec-T-ssz_bytes_len g = record {
+  loop-item = λ now.
+    let written = serialize_all g.T-Meaning.size g.T-Meaning.serial now.self.now in
+    g.T-Meaning.known ≡ true → Each g.T-Meaning.valid now.self.now → length written < 2 ^ 32 →
+    Each g.T-Meaning.valid now.item-iterator
+      × (now.total + weigh g.T-Meaning.serial now.each now.item-iterator ≡ length written);
+}
+
+abbrev pub lists-impl-Encode-for-Vec-T-ssz_append {𝓁} :
+    (g : _) → lists-impl-Encode-for-Vec-T-ssz_append-given {𝓁, _} g
+lists-impl-Encode-for-Vec-T-ssz_append g = record {
+  loop-item = λ now.
+    let f = g.T-Meaning.serial in
+    let written = serialize_all g.T-Meaning.size f now.self.now in
+    g.T-Meaning.known ≡ true → Each g.T-Meaning.valid now.self.now → length written < 2 ^ 32 →
+    Each g.T-Meaning.valid now.item-iterator
+      × (now.buf.old ++ heads f now.start now.item-iterator
+          ≡ now.args.buf.old ++ heads f (4 * length now.self.now) now.self.now)
+      × (now.start + weigh f 0 now.item-iterator ≡ length written);
+  loop-value = λ now.
+    let f = g.T-Meaning.serial in
+    let written = serialize_all g.T-Meaning.size f now.self.now in
+    g.T-Meaning.known ≡ true → Each g.T-Meaning.valid now.self.now → length written < 2 ^ 32 →
+    Each g.T-Meaning.valid now.value-iterator × (weigh f 0 now.value-iterator ≤ length written)
+      × (now.buf.old ++ flat f now.value-iterator ≡ now.args.buf.old ++ written);
+}
+
+abbrev pub lists-impl-Decode-for-Vec-T-from_ssz_bytes {𝓁} :
+    (g : _) → lists-impl-Decode-for-Vec-T-from_ssz_bytes-given {𝓁, _} g
+lists-impl-Decode-for-Vec-T-from_ssz_bytes g = record {
+  loop-rest = λ now.
+    g.T-Meaning.known ≡ true →
+    Reads g.T-Meaning.valid g.T-Meaning.serial now.bytes.now now.values now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
+  loop-i = λ now.
+    (now.i ≤ length now.offsets.starts)
+      × (g.T-Meaning.known ≡ true →
+        Picks g.T-Meaning.valid g.T-Meaning.serial (bodies now.offsets.starts now.bytes.now) now.values now.i);
+  loop-i-measure = λ now. length now.offsets.starts - now.i;
+}
+
+abbrev pub containers-impl-FindFields-a-for-SszDecoderBuilder-a-build {𝓁} :
+    containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-given {𝓁, _}
+containers-impl-FindFields-a-for-SszDecoderBuilder-a-build = record {
+  loop-size = λ now.
+    Front now.args.self.sizes now.bytes.now (map seen now.pieces) now.size-iterator now.rest.now;
+  loop-pieces = λ now.
+    Back (slots now.args.self.sizes now.bytes.now) now.bytes.now (map seen now.pieces)
+      (map (λ item. item.now) now.items) now.end;
+  loop-pieces-measure = λ now. length now.pieces;
+}
+
+-- ---- Hash trees
+
+abbrev pub merkle-impl-MerkleLaws-for-Merkle-depth_for {𝓁} : merkle-impl-MerkleLaws-for-Merkle-depth_for-given {𝓁, _}
+merkle-impl-MerkleLaws-for-Merkle-depth_for = record {
+  loop-depth = λ now. (now.depth ≤ 64) × ((less : ℕ) → now.n ≤ 2 ^ less → now.depth ≤ less);
+  loop-depth-measure = λ now. 64 - now.depth;
+}
+
+abbrev pub merkle-impl-MerkleLaws-for-Merkle-pad {𝓁} : merkle-impl-MerkleLaws-for-Merkle-pad-given {𝓁, _}
+merkle-impl-MerkleLaws-for-Merkle-pad = record {
+  loop-height = λ now.
+    now.args.to ≤ 64 → lifted now.root now.height (now.args.to - now.height)
+      ≡ lifted now.args.root now.args.from (now.args.to - now.args.from);
+  loop-height-measure = λ now. now.to - now.height;
+}
+
+abbrev pub merkle-impl-MerkleLaws-for-Merkle-root_at_depth {𝓁} : merkle-impl-MerkleLaws-for-Merkle-root_at_depth-given {𝓁, _}
+merkle-impl-MerkleLaws-for-Merkle-root_at_depth = record {
+  loop-level = λ now.
+    (now.height + length now.level ≤ length now.args.chunks.now + 1)
+      × (now.args.depth ≤ 64 → length now.args.chunks.now ≤ 2 ^ now.args.depth →
+        (rest : ℕ) × (rest + now.height ≡ now.args.depth) × (length now.level ≤ 2 ^ rest)
+          × (tree (zeros now.height) rest now.level ≡ tree zero_chunk now.args.depth now.args.chunks.now));
+  loop-level-measure = λ now. length now.level;
+}
+
+abbrev pub merkle-impl-MerkleLaws-for-Merkle-chunks_of {𝓁} : merkle-impl-MerkleLaws-for-Merkle-chunks_of-given {𝓁, _}
+merkle-impl-MerkleLaws-for-Merkle-chunks_of = record {
+  loop-rest = λ now.
+    (bytes_in now.chunks ++ now.rest.now ≡ now.args.bytes.now) × (length now.rest.now % 32 ≡ length now.args.bytes.now % 32);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub proof-impl-BranchLaws-for-Merkle-same {𝓁} : proof-impl-BranchLaws-for-Merkle-same-given {𝓁, _}
+proof-impl-BranchLaws-for-Merkle-same = record {
+  loop-i = λ now. (now.i ≤ 32) × (take now.i now.one.now ≡ take now.i now.other.now);
+  loop-i-measure = λ now. 32 - now.i;
+}
+
+abbrev pub proof-impl-BranchLaws-for-Merkle-climb {𝓁} : proof-impl-BranchLaws-for-Merkle-climb-given {𝓁, _}
+proof-impl-BranchLaws-for-Merkle-climb = record {
+  loop-sibling = λ now. climb now.node now.sibling-iterator now.at ≡ climb now.args.leaf.now now.args.branch.now now.args.index;
+}
+
+abbrev pub proof-impl-BranchLaws-for-Merkle-branch_of {𝓁} : proof-impl-BranchLaws-for-Merkle-branch_of-given {𝓁, _}
+proof-impl-BranchLaws-for-Merkle-branch_of = record {
+  loop-height = λ now.
+    (now.height ≤ 64) × (now.height ≤ now.args.depth) × (length now.branch ≡ now.height)
+      × (now.at ≡ now.args.position / 2 ^ now.height)
+      × (climb (chunk_at now.args.leaves.now now.args.position) now.branch now.args.position
+        ≡ node now.height now.at now.args.leaves.now);
+  loop-height-measure = λ now. 64 - now.height;
+}
+
+abbrev pub roots-impl-ItemLaws-T-for-Merkle-items_root {𝓁} : (g : _) → roots-impl-ItemLaws-T-for-Merkle-items_root-given {𝓁, _} g
+roots-impl-ItemLaws-T-for-Merkle-items_root g = record {
+  loop-item = λ now.
+    let V = g.T-Meaning.valid in
+    let f = g.T-Meaning.serial in
+    let Has = g.T-Rooted.has_root in
+    g.T-Meaning.known ≡ true → Each V now.items.now → weigh f 0 now.items.now < 2 ^ 32 →
+    Each V now.item-iterator × (weigh f 0 now.item-iterator < 2 ^ 32)
+      × (length now.roots + length now.item-iterator ≡ length now.items.now)
+      × ((more : List (List ℕ)) → AreRoots Has now.item-iterator more → AreRoots Has now.items.now (now.roots ++ more));
+}

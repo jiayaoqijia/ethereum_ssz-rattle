@@ -1,0 +1,11 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the program's pieces of a container's front stand for.
+
+from Rattle.ssz.specs.Reading use Holds, Slot, Starts
+from Rattle.ssz.types use Held, Start, containers-Piece
+
+abbrev pub seen : containers-Piece → Slot
+seen (Held bytes) = Holds bytes.now
+seen (Start at) = Starts at

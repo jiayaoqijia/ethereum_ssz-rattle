@@ -1,0 +1,285 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The hashes of pairs and of a level.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Hashes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Traits.Clone use all_equal, same
+from Rattle.sha256.crate.needs use
+    nodes-impl-Hashing-for-Sha256-level-loop-rest-2-preserved-goal, nodes-impl-Hashing-for-Sha256-level-loop-rest-preserved-goal,
+    nodes-impl-Hashing-for-Sha256-level-returns-goal, nodes-impl-Hashing-for-Sha256-pair-loop-i-preserved-goal,
+    nodes-impl-Hashing-for-Sha256-pair-returns-goal, nodes-impl-Hashing-for-Sha256-pairs-loop-i-preserved-goal,
+    nodes-impl-Hashing-for-Sha256-pairs-returns-goal
+from Rattle.sha256.crate.proofs.Loads use at-index, one-more, read, word-of-first, word-of-second
+from Rattle.sha256.crate.proofs.Rows use at-row, length-row, length-schedule, loaded, row-set
+from Rattle.sha256.specs.Fips use
+    add, big_sigma0, big_sigma1, bytes_of, ch, compress, digest, expand, hash, iv256, k256, maj, pad, padding, round, rounds,
+    schedule, sha256, small_sigma0, small_sigma1, sums, word_at
+from Rattle.sha256.specs.Internal use keyed, row
+from Rattle.sha256.specs.Nodes use joined, parents
+from Rattle.sha256.crate.contracts {0} use compress-PADDING-value, compress-START-value
+from native.List use
+    drop, drop_left, ext_get_or, get_elem?, get_or, get_or-set-ne, get_or-set_same, length, length-append, length-set,
+    length-take_of_le, replicate, set, take, take-append-drop, take_left, take_of_length-le
+from std.List use List, [], append_assoc, append-nil, map, zip_with, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Two blocks: the message, and the padding of every 64-byte message
+
+length-ending : length (padding 64) ≡ 64
+unfolding padding replicate
+length-ending = refl
+
+two_blocks : (m : List ℕ) → length m ≡ 64 → bytes_of (compress (compress iv256 m) (padding 64)) ≡ sha256 m
+unfolding digest hash
+two_blocks m size =
+    let ending : List ℕ = padding 64 in
+    let long : length ending ≡ 64 = length-ending in
+    let whole : length (m ++ ending) / 64 ≡ 2 = omega (length-append m ending, size, long) in
+    let first : take 64 (m ++ ending) ≡ m = ap (λ n. take n (m ++ ending)) (sym size) ∙ take_left m ending in
+    let second : take 64 (drop 64 (m ++ ending)) ≡ ending =
+      ap (λ n. take 64 (drop n (m ++ ending))) (sym size) ∙ ap (take 64) (drop_left m ending)
+      ∙ take_of_length-le ending {i = 64} (omega long) in
+    let same : pad m ≡ m ++ ending = ap (λ n. m ++ padding n) size in
+    let two : hash iv256 (m ++ ending) 2 ≡ compress (compress iv256 m) ending =
+      ap₂ (λ a b. compress (compress iv256 a) b) first second in
+    ap bytes_of (sym two ∙ ap (hash iv256 (m ++ ending)) (sym whole))
+    ∙ ap (λ p. bytes_of (hash iv256 p (length p / 64))) (sym same)
+-- What the words of a block have to be
+fills : (m w : List ℕ) → length w ≡ 16 → ((j : ℕ) → j < 16 → get_or w j 0 ≡ word_at m j) → w ≡ schedule 16 m
+fills m w size each =
+    ext_get_or 0 w (schedule 16 m) (size ∙ sym (length-schedule 16 m))
+      λ j below. each j (omega (below, size)) ∙ sym (loaded m j (omega (below, size)))
+
+row-same : (k : ℕ) (l : List ℕ) → row (λ word _. word) k l ≡ l
+row-same k [] = refl
+row-same k (x ∷ l) = ap (λ rest. x ∷ rest) (row-same k l)
+
+pub nodes-impl-Hashing-for-Sha256-pair-loop-i-preserved {𝓁} : nodes-impl-Hashing-for-Sha256-pair-loop-i-preserved-goal {𝓁}
+nodes-impl-Hashing-for-Sha256-pair-loop-i-preserved known j before =
+    let i = known.loop-i.i in
+    let words = known.loop-i.words in
+    let a = known.word-words.result in
+    let b = known.word-words-2.result in
+    let below = known.loop-i-test.is in
+    let size : length (set words i a) ≡ 16 = length-set words i a ∙ known.ranges-loop-i.words-length in
+    let cases : (j ≡ i) ⊎ (j < i) = omega only (known.i.is, before) in
+    elim cases [
+      | inl same ↦
+        (ap (λ n. get_or (set (set words i a) (8 + i) b) n 0) same
+          ∙ get_or-set-ne (set words i a) (8 + i) i b 0 (λ e. absurd (omega only e))
+          ∙ get_or-set_same words i a 0 (omega only (below, known.ranges-loop-i.words-length))
+          ∙ known.word-words.ensures.value ∙ ap (word_at known.args.left.now) (sym same),
+        ap (λ n. get_or (set (set words i a) (8 + i) b) (8 + n) 0) same
+          ∙ get_or-set_same (set words i a) (8 + i) b 0 (omega only (below, size))
+          ∙ known.word-words-2.ensures.value ∙ ap (word_at known.args.right.now) (sym same))
+      | inr earlier ↦
+        (get_or-set-ne (set words i a) (8 + i) j b 0 (λ e. absurd (omega only (e, earlier)))
+          ∙ get_or-set-ne words i j a 0 (λ e. absurd (omega only (e, earlier)))
+          ∙ (known.loop-i.invariant j earlier).0,
+        get_or-set-ne (set words i a) (8 + i) (8 + j) b 0 (λ e. absurd (omega only (e, earlier)))
+          ∙ get_or-set-ne words i (8 + j) a 0 (λ e. absurd (omega only (e, earlier, below)))
+          ∙ (known.loop-i.invariant j earlier).1) ]
+
+-- The table in the code is the schedule of the padding.
+padded : compress-PADDING-value ≡ keyed (padding 64)
+unfolding
+  big_sigma0 big_sigma1 expand k256 padding replicate schedule small_sigma0 small_sigma1 word_at zip_with
+padded = refl
+
+starts : compress-START-value ≡ iv256
+unfolding iv256
+starts = refl
+
+pub nodes-impl-Hashing-for-Sha256-pair-returns {𝓁} : nodes-impl-Hashing-for-Sha256-pair-returns-goal {𝓁}
+nodes-impl-Hashing-for-Sha256-pair-returns known =
+    let a = known.args.left.now in
+    let b = known.args.right.now in
+    let words = known.loop-i.words in
+    let m : List ℕ = a ++ b in
+    let at : ℕ → ℕ → ℕ = λ word _. word in
+    let size : length m ≡ 64 = length-append a b ∙ omega only (known.ranges.left-length, known.ranges.right-length) in
+    let each : (j : ℕ) → j < 16 → get_or words j 0 ≡ word_at m j =
+      λ j below.
+        let cases : (j < 8) ⊎ (8 ≤ j) = omega in
+        elim cases [
+          | inl low ↦
+            (known.loop-i.invariant j (omega only (low, known.loop-i-test.is))).0
+            ∙ sym (word-of-first a b j known.ranges.left-length low)
+          | inr high ↦
+            let back : j ≡ 8 + (j - 8) = omega only high in
+            ap (λ n. get_or words n 0) back
+            ∙ (known.loop-i.invariant (j - 8) (omega only (high, below, known.loop-i-test.is))).1
+            ∙ sym (word-of-second a b j (j - 8) known.ranges.left-length back) ] in
+    let block : row at 0 words ≡ schedule 16 m =
+      row-same 0 words ∙ fills m words known.ranges-loop-i.words-length each in
+    let one : row at 0 known.borrow-compress.new ≡ compress iv256 m =
+      known.compress.ensures.value 0 omega m (known.schedule.ensures.value 0 omega m block)
+      ∙ ap (λ h. compress h m) (row-same 0 compress-START-value ∙ starts) in
+    let two : row at 0 known.borrow-compress-2.new ≡ compress (compress iv256 m) (padding 64) =
+      known.compress-2.ensures.value 0 omega (padding 64) (row-same 0 compress-PADDING-value ∙ padded)
+      ∙ ap (λ h. compress h (padding 64)) one in
+    known.digest.ensures.value ∙ ap bytes_of (sym (row-same 0 known.borrow-compress-2.new) ∙ two) ∙ two_blocks m size
+
+-- ---- Eight pairs
+
+parents-at : (nodes : List (List ℕ)) (spare : List ℕ) (k : ℕ) → 2 * k + 1 < length nodes →
+    get_or (parents nodes spare) k [] ≡ sha256 (get_or nodes (2 * k) [] ++ get_or nodes (2 * k + 1) [])
+parents-at [] spare k below = absurd omega
+parents-at (a ∷ []) spare k below = absurd omega
+parents-at (a ∷ b ∷ nodes) spare zero below = refl
+parents-at (a ∷ b ∷ nodes) spare (suc k) below =
+    let left : 2 * suc k ≡ suc (suc (2 * k)) = omega in
+    let right : 2 * suc k + 1 ≡ suc (suc (2 * k + 1)) = omega in
+    parents-at nodes spare k omega
+    ∙ sym (ap₂ (λ n m. sha256 (get_or (a ∷ b ∷ nodes) n [] ++ get_or (a ∷ b ∷ nodes) m [])) left right)
+
+pub length-parents : (n : ℕ) (nodes : List (List ℕ)) (spare : List ℕ) → length nodes ≡ 2 * n →
+    length (parents nodes spare) ≡ n
+length-parents n [] spare size = omega
+length-parents n (a ∷ []) spare size = absurd omega
+length-parents zero (a ∷ b ∷ nodes) spare size = absurd omega
+length-parents (suc n) (a ∷ b ∷ nodes) spare size = omega (length-parents n nodes spare omega)
+
+pub nodes-impl-Hashing-for-Sha256-pairs-loop-i-preserved {𝓁} : nodes-impl-Hashing-for-Sha256-pairs-loop-i-preserved-goal {𝓁}
+nodes-impl-Hashing-for-Sha256-pairs-loop-i-preserved known k below =
+    let i = known.loop-i.i in
+    let words = known.loop-i.words in
+    let nodes = known.args.nodes.now in
+    let at : List ℕ → ℕ → ℕ = λ words k. get_or words k 0 in
+    let v = known.load-words.result in
+    let row_set : row at k (set words i v) ≡ set (row at k words) i (at v k) = row-set at k words i v in
+    λ j before.
+      ap (λ l. get_or l j 0) row_set
+      ∙ one-more (row at k words) i known.i.result (at v k) 0
+        (λ j. word_at (get_or nodes (2 * k) [] ++ get_or nodes (2 * k + 1) []) j)
+        (omega only (length-row at k words, known.ranges-loop-i.words-length, known.loop-i-test.is)) known.i.is
+        (known.loop-i.invariant k below) (known.load-words.ensures.value k below) j before
+
+pub nodes-impl-Hashing-for-Sha256-pairs-returns {𝓁} : nodes-impl-Hashing-for-Sha256-pairs-returns-goal {𝓁}
+nodes-impl-Hashing-for-Sha256-pairs-returns known =
+    let nodes = known.args.nodes.now in
+    let words = known.loop-i.words in
+    let at : List ℕ → ℕ → ℕ = λ words k. get_or words k 0 in
+    let sixteen = known.ranges.nodes-length in
+    let each : (k : ℕ) → k < 8 → get_or known.unload.result k [] ≡ get_or (parents nodes []) k [] =
+      λ k below.
+        let a : List ℕ = get_or nodes (2 * k) [] in
+        let b : List ℕ = get_or nodes (2 * k + 1) [] in
+        let m : List ℕ = a ++ b in
+        let long_a : length a ≡ 32 =
+          known.ranges.nodes-items-length (2 * k) a (at-index nodes (2 * k) [] (omega only (below, sixteen))) in
+        let long_b : length b ≡ 32 =
+          known.ranges.nodes-items-length (2 * k + 1) b (at-index nodes (2 * k + 1) [] (omega only (below, sixteen))) in
+        let size : length m ≡ 64 = length-append a b ∙ omega only (long_a, long_b) in
+        let block : row at k words ≡ schedule 16 m =
+          fills m (row at k words) (length-row at k words ∙ known.ranges-loop-i.words-length)
+            λ j before. known.loop-i.invariant k below j (omega only (before, known.loop-i-test.is)) in
+        let one : row at k known.borrow-compress.new ≡ compress iv256 m =
+          known.compress.ensures.value k below m (known.schedule.ensures.value k below m block)
+          ∙ ap (λ h. compress h m) (known.spread-state.ensures.value k below ∙ starts) in
+        let two : row at k known.borrow-compress-2.new ≡ compress (compress iv256 m) (padding 64) =
+          known.compress-2.ensures.value k below (padding 64) (known.spread.ensures.value k below ∙ padded)
+          ∙ ap (λ h. compress h (padding 64)) one in
+        known.unload.ensures.value k below ∙ ap bytes_of two ∙ two_blocks m size
+        ∙ sym (parents-at nodes [] k (omega only (below, sixteen))) in
+    let long : length known.unload.result ≡ 8 = known.unload.range-length in
+    ext_get_or [] known.unload.result (parents nodes [])
+      (long ∙ sym (length-parents 8 nodes [] (sixteen ∙ omega only)))
+      λ k below. each k (omega only (below, long))
+
+-- ---- A level
+
+pub parents-append : (n : ℕ) (xs ys : List (List ℕ)) (any spare : List ℕ) → length xs ≡ 2 * n →
+    parents (xs ++ ys) spare ≡ parents xs any ++ parents ys spare
+parents-append n [] ys any spare size = refl
+parents-append n (a ∷ []) ys any spare size = absurd omega
+parents-append zero (a ∷ b ∷ xs) ys any spare size = absurd omega
+parents-append (suc n) (a ∷ b ∷ xs) ys any spare size =
+    ap (λ rest. joined a b ∷ rest) (parents-append n xs ys any spare omega)
+
+cut : (n : ℕ) (rest : List (List ℕ)) (any spare : List ℕ) → 2 * n ≤ length rest →
+    parents (take (2 * n) rest) any ++ parents (drop (2 * n) rest) spare ≡ parents rest spare
+cut n rest any spare fits =
+    sym (parents-append n (take (2 * n) rest) (drop (2 * n) rest) any spare (length-take_of_le (2 * n) rest fits))
+    ∙ ap (λ l. parents l spare) (take-append-drop (2 * n) rest)
+
+pub nodes-impl-Hashing-for-Sha256-level-loop-rest-preserved {𝓁} : nodes-impl-Hashing-for-Sha256-level-loop-rest-preserved-goal {𝓁}
+nodes-impl-Hashing-for-Sha256-level-loop-rest-preserved known =
+    let rest = known.loop-rest.rest.now in
+    let above = known.loop-rest.above in
+    let spare = known.args.spare.now in
+    let nodes = known.in-Some.field-0.0.now in
+    let after = known.in-Some.field-0.1.now in
+    let got : (16 ≤ length rest) × (nodes ≡ take 16 rest) × (after ≡ drop 16 rest) =
+      grind_qf only (known.split_first_chunk.ensures.value, known.in-Some.is) in
+    let added = known.extend_from_slice.ensures.value in
+    let clones : added.0 ≡ parents nodes [] =
+      all_equal same known.pairs.result added.0 added.1 ∙ known.pairs.ensures.value in
+    ap (λ l. l ++ parents after spare) (added.2 ∙ ap (λ l. above ++ l) clones)
+    ∙ append_assoc above (parents nodes []) (parents after spare)
+    ∙ ap₂ (λ xs ys. above ++ (parents xs [] ++ parents ys spare)) got.1 got.2
+    ∙ ap (λ l. above ++ l) (cut 8 rest [] spare got.0)
+    ∙ known.loop-rest.invariant
+
+first_two : (rest : List (List ℕ)) (a b : List ℕ) → get_elem? (take 2 rest) 0 ≡ some a → get_elem? (take 2 rest) 1 ≡ some b →
+    parents (take 2 rest) [] ≡ [ sha256 (a ++ b) ]
+first_two [] a b is_a is_b = absurd cc
+first_two (x ∷ []) a b is_a is_b = absurd cc
+first_two (x ∷ y ∷ rest) a b is_a is_b =
+    let same_a : x ≡ a = read (x ∷ y ∷ []) 0 a [] is_a in
+    let same_b : y ≡ b = read (x ∷ y ∷ []) 1 b [] is_b in
+    ap₂ (λ p q. [ sha256 (p ++ q) ]) same_a same_b
+
+pub nodes-impl-Hashing-for-Sha256-level-loop-rest-2-preserved {𝓁} : nodes-impl-Hashing-for-Sha256-level-loop-rest-2-preserved-goal {𝓁}
+nodes-impl-Hashing-for-Sha256-level-loop-rest-2-preserved known =
+    let rest = known.loop-rest-2.rest.now in
+    let above = known.loop-rest-2.above in
+    let spare = known.args.spare.now in
+    let nodes = known.in-Some-split_first_chunk.field-0.0.now in
+    let after = known.in-Some-split_first_chunk.field-0.1.now in
+    let got : (2 ≤ length rest) × (nodes ≡ take 2 rest) × (after ≡ drop 2 rest) =
+      grind_qf only (known.split_first_chunk-2.ensures.value, known.in-Some-split_first_chunk.is) in
+    let hash : [ known.pair.result ] ≡ parents (take 2 rest) [] =
+      ap (λ h. [ h ]) known.pair.ensures.value
+      ∙ sym (first_two rest known.element-nodes.value known.element-nodes-2.value
+        (ap (λ l. get_elem? l 0) (sym got.1) ∙ known.element-nodes.is)
+        (ap (λ l. get_elem? l 1) (sym got.1) ∙ known.element-nodes-2.is)) in
+    ap (λ l. l ++ parents after spare) (known.push.ensures.value ∙ ap (λ l. above ++ l) hash)
+    ∙ append_assoc above (parents (take 2 rest) []) (parents after spare)
+    ∙ ap (λ ys. above ++ (parents (take 2 rest) [] ++ parents ys spare)) got.2
+    ∙ ap (λ l. above ++ l) (cut 1 rest [] spare got.0)
+    ∙ known.loop-rest-2.invariant
+
+only_one : (rest : List (List ℕ)) (x : List ℕ) → (2 ≤ length rest → ⊥) → get_elem? rest 0 ≡ some x → rest ≡ [ x ]
+only_one [] x short is = absurd cc
+only_one (y ∷ []) x short is = ap (λ z. [ z ]) (read (y ∷ []) 0 x [] is)
+only_one (y ∷ z ∷ rest) x short is = absurd (short omega)
+
+no_more : (rest : List (List ℕ)) → (0 < length rest → ⊥) → rest ≡ []
+no_more [] nothing = refl
+no_more (x ∷ rest) some_left = absurd (some_left omega)
+
+pub nodes-impl-Hashing-for-Sha256-level-returns {𝓁} : nodes-impl-Hashing-for-Sha256-level-returns-goal {𝓁}
+nodes-impl-Hashing-for-Sha256-level-returns known =
+    let rest = known.loop-rest-2.rest.now in
+    let above = known.loop-rest-2.above in
+    let spare = known.args.spare.now in
+    let short : 2 ≤ length rest → ⊥ =
+      grind_qf only (known.split_first_chunk-2.ensures.value, known.in-None-split_first_chunk.is) in
+    elim known.after-match-first.branch [
+      | inl way ↦
+        let x = way.in-Some-first.field-0.now in
+        let one : rest ≡ [ x ] =
+          only_one rest x short (grind_qf only (known.first.ensures.value, way.in-Some-first.is)) in
+        way.push-in-Some.ensures.value ∙ ap (λ h. above ++ [ h ]) way.pair-in-Some.ensures.value
+        ∙ ap (λ l. above ++ parents l spare) (sym one) ∙ known.loop-rest-2.invariant
+      | inr way ↦
+        let nothing : rest ≡ [] = no_more rest (grind_qf only (known.first.ensures.value, way.in-None-first.is)) in
+        way.end-above ∙ sym (append-nil above) ∙ ap (λ l. above ++ parents l spare) (sym nothing)
+        ∙ known.loop-rest-2.invariant ]

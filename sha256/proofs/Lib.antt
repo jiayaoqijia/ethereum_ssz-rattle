@@ -1,0 +1,18 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+
+pub mod Compressing
+pub mod Constants
+pub mod Digits
+pub mod Hashes
+pub mod Lanes
+pub mod Loads
+pub mod Rows
+pub mod Single
+
+pub ruleset default_tactic = (with_elements)

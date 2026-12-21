@@ -1,0 +1,25 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Bit vectors and bit lists. The standard sets bit `i` by `array[i // 8] |= value[i] << (i % 8)`. So a row of `count`
+-- bits is the number whose binary digits they are, the first one lowest, and that number is below `2 ^ count`.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.ssz.specs.Reading use AreBytes, number
+from Rattle.ssz.specs.Serialize use little
+from native.List use length
+from std.List use List
+from std.Path use ◌≡◌
+
+-- `Bitvector[N]`: `[0] * ((N + 7) // 8)` with the bits in it
+abbrev pub bitvector : (count row : ℕ) → List ℕ
+bitvector count row = little ((count + 7) / 8) row
+
+-- `Bitlist[N]`: `[0] * ((len(value) // 8) + 1)` with the bits in it, and one more after the last, the delimiter:
+-- `array[len(value) // 8] |= 1 << (len(value) % 8)`
+abbrev pub bitlist : (count row : ℕ) → List ℕ
+bitlist count row = little (count / 8 + 1) (row + 2 ^ count)
+
+-- Bytes that hold a row of `count` bits, with zeros after them
+abbrev pub IsRow : ℕ → List ℕ → Type 0
+IsRow count bytes = (length bytes ≡ (count + 7) / 8) × AreBytes bytes × (number bytes < 2 ^ count)

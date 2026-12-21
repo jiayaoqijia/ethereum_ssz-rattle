@@ -1,0 +1,102 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Tables of offsets, for elements that are all of variable size.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.ssz.specs.Reading use Follow, IsTable, bodies, first_of, number, table
+from native.List use drop, get_elem?, length, take
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub table-refused : (fixed first end : ℕ) (starts after : List ℕ) → starts ≡ first ∷ after →
+    (Follow first after end → ⊥) → IsTable fixed starts end → ⊥
+table-refused fixed first end starts after is wrong good = wrong (subst (λ l. IsTable fixed l end) is good).1
+
+pub table-accepted : (fixed first end : ℕ) (starts after : List ℕ) → starts ≡ first ∷ after →
+    first ≡ fixed → Follow first after end → IsTable fixed starts end
+table-accepted fixed first end starts after is same good = subst (λ l. IsTable fixed l end) (sym is) (same, good)
+
+pub next_at : List ℕ → ℕ → ℕ → ℕ
+next_at starts i end = first_of (drop (suc i) starts) end
+
+pub next_at-some : (starts : List ℕ) (i end e : ℕ) → get_elem? starts (suc i) ≡ some e → next_at starts i end ≡ e
+unfolding next_at
+next_at-some [] i end e is = cc
+next_at-some (x ∷ []) i end e is = cc
+next_at-some (x ∷ y ∷ l) zero end e is = cc
+next_at-some (x ∷ y ∷ l) (suc i) end e is = next_at-some (y ∷ l) i end e is
+
+pub next_at-none : (starts : List ℕ) (i end : ℕ) → get_elem? starts (suc i) ≡ none → next_at starts i end ≡ end
+unfolding next_at
+next_at-none [] i end is = refl
+next_at-none (x ∷ []) zero end is = refl
+next_at-none (x ∷ []) (suc i) end is = refl
+next_at-none (x ∷ y ∷ l) zero end is = cc
+next_at-none (x ∷ y ∷ l) (suc i) end is = next_at-none (y ∷ l) i end is
+
+pub bodies-at : (starts input : List ℕ) (i s : ℕ) → get_elem? starts i ≡ some s →
+    get_elem? (bodies starts input) i ≡ some (take (next_at starts i (length input) - s) (drop s input))
+unfolding next_at
+bodies-at [] input i s is = cc
+bodies-at (x ∷ l) input zero s is =
+    let same : x ≡ s = cc in ap (λ k. some (take (first_of l (length input) - k) (drop k input))) same
+bodies-at (x ∷ l) input (suc i) s is = bodies-at l input i s is
+
+pub follow-end : (at end : ℕ) (starts : List ℕ) → Follow at starts end → at ≤ end
+follow-end at end [] good = good
+follow-end at end (x ∷ l) good = omega (good.0, follow-end x end l good.1)
+
+pub follow-at : (at end : ℕ) (starts : List ℕ) (i s : ℕ) → Follow at starts end → get_elem? starts i ≡ some s →
+    (s ≤ next_at starts i end) × (next_at starts i end ≤ end)
+unfolding next_at
+follow-at at end [] i s good is = cc
+follow-at at end (x ∷ []) zero s good is = let same : x ≡ s = cc in (omega (same, good.1), omega)
+follow-at at end (x ∷ y ∷ l) zero s good is =
+    let same : x ≡ s = cc in (omega (same, good.1.0), follow-end y end l good.1.1)
+follow-at at end (x ∷ l) (suc i) s good is = follow-at x end l i s good.1 is
+
+pub is_table-follow : (fixed end : ℕ) (starts : List ℕ) (i s : ℕ) → IsTable fixed starts end →
+    get_elem? starts i ≡ some s → Follow 0 starts end
+is_table-follow fixed end [] i s good is = cc
+is_table-follow fixed end (x ∷ l) i s good is = (omega, good.1)
+
+-- One more entry of a table that is being read.
+pub table-step : (count i : ℕ) (rest : List ℕ) → i < count →
+    table (count - i) rest ≡ number (take 4 rest) ∷ table (count - (i + 1)) (drop 4 rest)
+table-step count i rest more =
+    let split : count - i ≡ suc (count - (i + 1)) = omega more in ap (λ n. table n rest) split
+
+-- What `body` cuts out is there, and is the body.
+pub body-fits : (fixed : ℕ) (starts input : List ℕ) (i s e : ℕ) → IsTable fixed starts (length input) →
+    get_elem? starts i ≡ some s → next_at starts i (length input) ≡ e → (s ≤ e) × (e ≤ length input)
+body-fits fixed starts input i s e good is next =
+    let both : (s ≤ next_at starts i (length input)) × (next_at starts i (length input) ≤ length input) =
+      follow-at 0 (length input) starts i s (is_table-follow fixed (length input) starts i s good is) is in
+      (omega (both.0, next), omega (both.1, next))
+
+pub body-is : (starts input : List ℕ) (i s e : ℕ) → get_elem? starts i ≡ some s →
+    next_at starts i (length input) ≡ e → get_elem? (bodies starts input) i ≡ some (take (e - s) (drop s input))
+body-is starts input i s e is next = bodies-at starts input i s is ∙ ap (λ k. some (take (k - s) (drop s input))) next
+
+pub in-range : (l : List ℕ) (i s : ℕ) → get_elem? l i ≡ some s → i < length l
+in-range [] i s is = cc
+in-range (x ∷ l) zero s is = omega
+in-range (x ∷ l) (suc i) s is = omega (in-range l i s is)
+
+pub drop-take : (l : List ℕ) (s e : ℕ) → s ≤ e → drop s (take e l) ≡ take (e - s) (drop s l)
+drop-take l zero e le = ap (λ n. take n l) (sym whole)
+  where
+    whole : e - 0 ≡ e
+    whole = omega
+drop-take [] (suc s) zero le = absurd omega
+drop-take [] (suc s) (suc e) le = nothing (suc e - suc s)
+  where
+    nothing : (n : ℕ) → ◌≡◌ {A = List ℕ} [] (take n [])
+    nothing zero = refl
+    nothing (suc n) = refl
+drop-take (x ∷ l) (suc s) zero le = absurd omega
+drop-take (x ∷ l) (suc s) (suc e) le =
+    let same : suc e - suc s ≡ e - s = omega in
+      drop-take l s e (omega le) ∙ ap (λ n. take n (drop s l)) (sym same)

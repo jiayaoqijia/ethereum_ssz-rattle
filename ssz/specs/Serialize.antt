@@ -1,0 +1,62 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Serialization, as `ssz/simple-serialize.md` in Ethereum's consensus-specs v1.6.0-beta.0 defines it.
+-- A bytestring is a list of numbers below 256.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌
+from native.List use length
+from std.Bool use Bool, cond
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- `uintN`: `value.to_bytes(N // BITS_PER_BYTE, "little")`
+
+abbrev pub little : (count value : ℕ) → List ℕ
+little zero _ = []
+little (suc count) value = value % 256 ∷ little count (value / 256)
+
+-- `boolean`: `b"\x01" if value is True else b"\x00"`
+
+abbrev pub boolean : Bool → List ℕ
+boolean value = [ cond value 1 0 ]
+
+-- Vectors, containers and lists. An element's serialization is one of two parts, by its type.
+
+pub data Part : Type 0 where
+  Fixed : List ℕ → Part
+  Variable : List ℕ → Part
+
+-- An entry of `fixed_lengths`. `BYTES_PER_LENGTH_OFFSET` is 4.
+abbrev pub fixed_length : Part → ℕ
+fixed_length (Fixed bytes) = length bytes
+fixed_length (Variable _) = 4
+
+-- `sum(fixed_lengths)`
+abbrev pub fixed_lengths : List Part → ℕ
+fixed_lengths [] = 0
+fixed_lengths (part ∷ parts) = fixed_length part + fixed_lengths parts
+
+-- `fixed_parts`, with the offsets between them. An offset is a `uint32`, and `at` is the next one.
+abbrev pub fixed_parts : (at : ℕ) → List Part → List ℕ
+fixed_parts _ [] = []
+fixed_parts at (Fixed bytes ∷ parts) = bytes ++ fixed_parts at parts
+fixed_parts at (Variable bytes ∷ parts) = little 4 at ++ fixed_parts (at + length bytes) parts
+
+abbrev pub variable_parts : List Part → List ℕ
+variable_parts [] = []
+variable_parts (Fixed _ ∷ parts) = variable_parts parts
+variable_parts (Variable bytes ∷ parts) = bytes ++ variable_parts parts
+
+-- `b"".join(fixed_parts + variable_parts)`
+abbrev pub serialize : List Part → List ℕ
+serialize parts = fixed_parts (fixed_lengths parts) parts ++ variable_parts parts
+
+-- A type is of fixed size, `some` number of bytes, or of variable size.
+abbrev pub part : Option ℕ → List ℕ → Part
+part (some _) bytes = Fixed bytes
+part none bytes = Variable bytes
+
+-- `Vector[type, N]` and `List[type, N]`: the serialization of some values of one type.
+abbrev pub serialize_all {ℓ} : {A : Type ℓ} → Option ℕ → (A → List ℕ) → List A → List ℕ
+serialize_all size of values = serialize (map (λ value. part size (of value)) values)

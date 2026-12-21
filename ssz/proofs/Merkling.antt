@@ -1,0 +1,176 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of `merkle.rs`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Merkling ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Numbers.Integers.Bits use one_shifted
+from Rattle.sha256.specs.Nodes use parents
+from Rattle.ssz.crate.contracts {0} use merkle-ZERO_ROOT-value
+from Rattle.ssz.crate.needs use
+    merkle-impl-MerkleLaws-for-Merkle-chunks_of-loop-rest-preserved-goal,
+    merkle-impl-MerkleLaws-for-Merkle-chunks_of-returns-goal,
+    merkle-impl-MerkleLaws-for-Merkle-depth_for-loop-depth-preserved-goal,
+    merkle-impl-MerkleLaws-for-Merkle-merkleize-returns-goal,
+    merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-init-goal,
+    merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-preserved-goal,
+    merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-smaller-goal,
+    merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns-goal,
+    merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns-then-is_empty-goal,
+    merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns-then-len-eq1-goal,
+    merkle-impl-MerkleLaws-for-Merkle-zero_root-returns-goal
+from Rattle.ssz.crate.proofs.Rows use
+    ascend, at_nothing, at_top, count-parents, deeper, last_one, no_last, one_more
+from Rattle.ssz.crate.proofs.Zeros use in_table, zero_root_is
+from Rattle.ssz.specs.Lemmas.Hashed use merkleize-is
+from Rattle.ssz.specs.Merkle use IsPacked, bytes_in, merkleize, zero_chunk
+from Rattle.ssz.specs.Trees use lifted, tree, zeros
+from RattleGenerated.Prelude use
+    List, Some, [], drop, inl, inr, length, refl, take, true, ℕ, ◌%◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Prim.Native.Nat use suc
+from native.List use get_elem?, length-drop
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+pub merkle-impl-MerkleLaws-for-Merkle-zero_root-returns {𝓁} : merkle-impl-MerkleLaws-for-Merkle-zero_root-returns-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-zero_root-returns known low =
+    let at : known.if-depth-lt64.value ≡ known.args.depth =
+      elim known.if-depth-lt64.branch [
+        | inl way ↦ way.value-is
+        | inr way ↦ (let a = way.value-is in let b = way.if-depth-lt64.is in omega) ] in
+    in_table known.if-depth-lt64.value known.element-value.value known.element-value.is ∙ ap zeros at
+
+pub merkle-impl-MerkleLaws-for-Merkle-depth_for-loop-depth-preserved {𝓁} : merkle-impl-MerkleLaws-for-Merkle-depth_for-loop-depth-preserved-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-depth_for-loop-depth-preserved known =
+    let next = known.depth.is in
+    let low = known.if-depth-lt64.is in
+    let above : 2 ^ known.loop-depth.depth < known.args.n =
+      (let is = one_shifted known.loop-depth.depth 64 low in let it = known.if-shl-n.is in omega only (is, it)) in
+    (omega only (next, low),
+      λ less fits. (let more = deeper known.loop-depth.depth known.args.n less above fits in omega only (next, more)))
+
+pub merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns-then-is_empty {𝓁} : merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns-then-is_empty-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns-then-is_empty known low fits =
+    let d = known.args.depth in
+    let short : length known.args.chunks.now ≤ 0 = grind only (known.is_empty.ensures.value, known.if-is_empty.is) in
+    let same : d ≡ d + 0 = omega only in
+    known.zero_root.ensures.value low ∙ ap zeros same ∙ sym (at_nothing 0 d known.args.chunks.now short)
+    ∙ sym (merkleize-is d known.args.chunks.now)
+
+pub merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns-then-len-eq1 {𝓁} : merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns-then-len-eq1-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns-then-len-eq1 known low fits =
+    let d = known.args.depth in
+    let short : length known.args.chunks.now ≤ 1 = grind only (known.len.ensures.value, known.if-len-eq1.is) in
+    let same : d - 0 ≡ d = omega only in
+    known.pad.ensures.value low ∙ ap (lifted known.element-chunks.value 0) same
+    ∙ sym (at_top 0 d known.args.chunks.now known.element-chunks.value known.element-chunks.is short)
+    ∙ sym (merkleize-is d known.args.chunks.now)
+
+pub merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-init {𝓁} : merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-init-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-init known =
+    let chunks = known.args.chunks.now in
+    let is : known.borrow-level.new ≡ parents chunks zero_chunk =
+      known.level.ensures.value ∙ ap₂ (λ old z. old ++ parents chunks z) known.with_capacity-level.ensures.value zero_root_is in
+    let two : 2 ≤ length chunks =
+      grind only (known.len.ensures.value, known.if-len-eq1.is, known.is_empty.ensures.value, known.if-is_empty.is) in
+    let count : length known.borrow-level.new ≡ (length chunks + 1) / 2 =
+      ap length is ∙ count-parents chunks zero_chunk in
+    (omega only (two, count),
+      λ low fits.
+        let (rest, up, room, same) = ascend 0 known.args.depth chunks two fits in
+        (rest, omega only up, (let a = ap length is in omega only (a, room)), ap (tree (zeros 1) rest) is ∙ same))
+
+pub merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-smaller {𝓁} : merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-smaller-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-smaller known =
+    let two : 2 ≤ length known.loop-level.level = grind only (known.len-3.ensures.value, known.loop-level-test.is) in
+    let is : known.borrow-level-2.new ≡ parents known.loop-level.level known.zero_root-2.result =
+      grind only (known.level-2.ensures.value, known.with_capacity-above.ensures.value, known.deref.ensures.value, with_elements) in
+    let count = ap length is ∙ count-parents known.loop-level.level known.zero_root-2.result in
+    omega only (two, count)
+
+pub merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-preserved {𝓁} : merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-preserved-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-root_at_depth-loop-level-preserved known =
+    let level = known.loop-level.level in
+    let height = known.loop-level.height in
+    let two : 2 ≤ length level = grind only (known.len-3.ensures.value, known.loop-level-test.is) in
+    let is : known.borrow-level-2.new ≡ parents level known.zero_root-2.result =
+      grind only (known.level-2.ensures.value, known.with_capacity-above.ensures.value, known.deref.ensures.value, with_elements) in
+    let count = ap length is ∙ count-parents level known.zero_root-2.result in
+    let before = known.loop-level.invariant.0 in
+    let next = known.height.is in
+    (omega only (two, count, before, next),
+      λ low fits.
+        let (rest, up, room, same) = known.loop-level.invariant.1 low fits in
+        let row = known.zero_root-2.ensures.value (omega only (up, low)) in
+        let (above, higher, space, equal) = ascend height rest level two room in
+        let now = is ∙ ap (parents level) row in
+        let at : height + 1 ≡ suc height = omega only in
+        (above, omega only (up, higher, next), (let a = ap length now in omega only (a, space)),
+          ap (λ h. tree (zeros h) above known.borrow-level-2.new) (next ∙ at)
+          ∙ ap (tree (zeros (suc height)) above) now ∙ equal ∙ same))
+
+pub merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns {𝓁} : merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-root_at_depth-returns known low fits =
+    let level = known.loop-level.level in
+    let height = known.loop-level.height in
+    let short : length level ≤ 1 = grind only (known.len-3.ensures.value, known.loop-level-test.is) in
+    let (rest, up, room, same) = known.loop-level.invariant.1 low fits in
+    let done = sym (merkleize-is known.args.depth known.args.chunks.now) in
+    elim known.match-first.branch [
+      | inl way ↦
+        let found : get_elem? level 0 ≡ Some way.in-Some.field-0.now =
+          grind only (known.first.ensures.value, way.in-Some.is, known.deref-2.ensures.value, with_elements) in
+        let left : known.args.depth - height ≡ rest = omega only up in
+        way.value-is ∙ way.pad-in-Some.ensures.value low ∙ ap (lifted way.in-Some.field-0.now height) left
+        ∙ sym (at_top height rest level way.in-Some.field-0.now found short) ∙ same ∙ done
+      | inr way ↦
+        let gone : length level ≤ 0 =
+          grind only (known.first.ensures.value, way.in-None.is, known.deref-2.ensures.value, with_elements) in
+        way.value-is ∙ way.zero_root-in-None.ensures.value low ∙ ap zeros (sym up)
+        ∙ sym (at_nothing height rest level gone) ∙ same ∙ done ]
+
+pub merkle-impl-MerkleLaws-for-Merkle-merkleize-returns {𝓁} : merkle-impl-MerkleLaws-for-Merkle-merkleize-returns-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-merkleize-returns known room =
+    let mine = known.depth_for.ensures.value in
+    let small : known.args.limit ≤ 2 ^ 64 = (let r = known.ranges.limit in omega only r) in
+    let low : known.depth_for.result ≤ 64 = mine.1 64 small in
+    let fits : length known.args.chunks.now ≤ 2 ^ known.depth_for.result = (let m = mine.0 in omega only (m, room)) in
+    (room, known.depth_for.result, mine, known.root_at_depth.ensures.value low fits)
+
+pub merkle-impl-MerkleLaws-for-Merkle-chunks_of-loop-rest-preserved {𝓁} : merkle-impl-MerkleLaws-for-Merkle-chunks_of-loop-rest-preserved-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-chunks_of-loop-rest-preserved known =
+    let rest = known.loop-rest.rest.now in
+    let cut : (32 ≤ length rest) × (known.in-Some.field-0.0.now ≡ take 32 rest) × (known.in-Some.field-0.1.now ≡ drop 32 rest) =
+      grind_qf only (known.split_first_chunk.ensures.value, known.in-Some.is) in
+    let pushed : known.borrow-push.new ≡ known.loop-rest.chunks ++ [ take 32 rest ] =
+      known.push.ensures.value ∙ ap (λ c. known.loop-rest.chunks ++ [ c ]) cut.1 in
+    let size : length known.in-Some.field-0.1.now ≡ length rest - 32 = ap length cut.2 ∙ length-drop 32 rest in
+    let all = cut.0 in
+    let was = known.loop-rest.invariant.1 in
+    (ap₂ (λ c r. bytes_in c ++ r) pushed cut.2 ∙ one_more known.loop-rest.chunks rest known.args.bytes.now known.loop-rest.invariant.0,
+      omega only (size, all, was))
+
+pub merkle-impl-MerkleLaws-for-Merkle-chunks_of-returns {𝓁} : merkle-impl-MerkleLaws-for-Merkle-chunks_of-returns-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-chunks_of-returns known =
+    let rest = known.loop-rest.rest.now in
+    let chunks = known.loop-rest.chunks in
+    let bytes = known.args.bytes.now in
+    let short : length rest < 32 =
+      (let no : 32 ≤ length rest → ⊥ = grind_qf only (known.split_first_chunk.ensures.value, known.in-None.is) in omega only no) in
+    elim known.if-not-is_empty.branch [
+      | inl way ↦
+        let filled : 0 < length rest = grind only (known.is_empty.ensures.value, way.if-not-is_empty.is) in
+        let last : way.borrow-checked_subslice.new ≡ rest ++ drop (length rest) zero_chunk =
+          way.checked_subslice.ensures.picks.1
+          ∙ ap₂ (λ front n. front ++ drop n merkle-ZERO_ROOT-value) way.copy_from_slice.ensures.value
+            way.len-then-not-is_empty.ensures.value
+          ∙ ap (λ z. rest ++ drop (length rest) z) zero_root_is in
+        subst (λ all. IsPacked bytes all)
+          (sym (way.chunks-is ∙ way.push-then-not-is_empty.ensures.value ∙ ap (λ c. chunks ++ [ c ]) last))
+          (last_one chunks rest bytes known.loop-rest.invariant.0 known.loop-rest.invariant.1 filled short)
+      | inr way ↦
+        let gone : length rest ≡ 0 = grind only (known.is_empty.ensures.value, way.if-not-is_empty.is) in
+        subst (λ all. IsPacked bytes all) (sym way.chunks-is)
+          (no_last chunks rest bytes known.loop-rest.invariant.0 known.loop-rest.invariant.1 gone) ]

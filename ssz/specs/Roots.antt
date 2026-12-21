@@ -1,0 +1,46 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- `hash_tree_root` by the type of a value. These say which node is the root, since the type of an element has its own
+-- say in that.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌/◌, ◌≤◌
+from Rattle.ssz.specs.Merkle use IsDepth, IsPacked, merkleize
+from Rattle.ssz.specs.Reading use Each, room
+from Rattle.ssz.specs.Serialize use serialize_all
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+-- `merkleize(chunks, limit)`
+abbrev pub IsRoot : (limit : ℕ) → List (List ℕ) → List ℕ → Type 0
+IsRoot limit chunks root = (length chunks ≤ limit) × (depth : ℕ) × IsDepth depth limit × (root ≡ merkleize depth chunks)
+
+-- `merkleize(pack(bytes), limit)`
+abbrev pub IsBytesRoot : (limit : ℕ) → List ℕ → List ℕ → Type 0
+IsBytesRoot limit bytes root =
+    (chunks : List (List ℕ)) × Each (λ chunk. length chunk ≡ 32) chunks × IsPacked bytes chunks × IsRoot limit chunks root
+
+-- `[hash_tree_root(element) for element in value]`
+abbrev pub AreRoots {ℓ} : {A : Type ℓ} → (A → List ℕ → Type 0) → List A → List (List ℕ) → Type 0
+AreRoots Has [] [] = Unit {0}
+AreRoots Has [] (_ ∷ _) = ⊥
+AreRoots Has (_ ∷ _) [] = ⊥
+AreRoots Has (value ∷ values) (root ∷ roots) = Has value root × AreRoots Has values roots
+
+-- A vector or a list for up to `count` elements, before the length is mixed in. Elements of a basic type are packed.
+abbrev pub IsItemsRoot {ℓ} : {A : Type ℓ} → (basic : Bool) (size : Option ℕ) (serial : A → List ℕ)
+    (Has : A → List ℕ → Type 0) (count : ℕ) → List A → List ℕ → Type 0
+IsItemsRoot true size serial Has count values root =
+    IsBytesRoot ((count * room size + 31) / 32) (serialize_all size serial values) root
+IsItemsRoot false size serial Has count values root =
+    (roots : List (List ℕ)) × AreRoots Has values roots × IsRoot count roots root
+
+-- How many values of a basic type fill a chunk
+abbrev pub Fill : Option ℕ → ℕ → Type 0
+Fill size per_chunk =
+    ((size ≡ some 1) × (per_chunk ≡ 32)) ⊎ ((size ≡ some 2) × (per_chunk ≡ 16)) ⊎ ((size ≡ some 4) × (per_chunk ≡ 8))
+      ⊎ ((size ≡ some 8) × (per_chunk ≡ 4)) ⊎ ((size ≡ some 16) × (per_chunk ≡ 2))

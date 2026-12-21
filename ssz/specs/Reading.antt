@@ -1,0 +1,152 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What there is to find in a serialization, before anybody knows whether it is one.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, false, min, true
+from Rattle.ssz.specs.Serialize use Fixed, Part, Variable, little
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- A function's answer: a value of which `Picks` holds, or an error just if the input doesn't fit.
+abbrev pub Answers : {A E : Type 0} (Fits : Type 0) (Picks : A → Type 0) → Result A E → Type 0
+Answers Fits Picks (Ok value) = Fits × Picks value
+Answers Fits _ (Err _) = Fits → ⊥
+
+abbrev pub Within : ℕ → Option ℕ → Type 0
+Within _ none = Unit {0}
+Within count (some limit) = count ≤ limit
+
+abbrev pub Each {ℓ} : {A : Type ℓ} → (A → Type 0) → List A → Type 0
+Each _ [] = Unit {0}
+Each Holds_of (value ∷ rest) = Holds_of value × Each Holds_of rest
+
+-- The number that some bytes hold, the lowest first.
+abbrev pub number : List ℕ → ℕ
+number [] = 0
+number (byte ∷ rest) = byte + 256 * number rest
+
+abbrev pub AreBytes : List ℕ → Type 0
+AreBytes [] = Unit {0}
+AreBytes (byte ∷ rest) = (byte < 256) × AreBytes rest
+
+-- ---- What the types say: `some` size, or `none`
+
+abbrev pub is_some : Option ℕ → Bool
+is_some (some _) = true
+is_some none = false
+
+abbrev pub is_positive : Option ℕ → Bool
+is_positive (some zero) = false
+is_positive (some (suc _)) = true
+is_positive none = true
+
+-- The size of a vector of `count` elements.
+abbrev pub times : ℕ → Option ℕ → Option ℕ
+times count (some size) = some (size * count)
+times count none = none
+
+abbrev pub room : Option ℕ → ℕ
+room (some size) = size
+room none = 4
+
+abbrev pub rooms : List (Option ℕ) → ℕ
+rooms [] = 0
+rooms (kind ∷ kinds) = room kind + rooms kinds
+
+-- Whether parts can have come from values of these types.
+abbrev pub Fits : List (Option ℕ) → List Part → Type 0
+Fits [] [] = Unit {0}
+Fits [] (_ ∷ _) = ⊥
+Fits (_ ∷ _) [] = ⊥
+Fits (some size ∷ kinds) (Fixed bytes ∷ parts) = (length bytes ≡ size) × Fits kinds parts
+Fits (some _ ∷ _) (Variable _ ∷ _) = ⊥
+Fits (none ∷ _) (Fixed _ ∷ _) = ⊥
+Fits (none ∷ kinds) (Variable _ ∷ parts) = Fits kinds parts
+
+-- ---- What the front of the input holds: elements of fixed size, and offsets
+
+pub data Slot : Type 0 where
+  Holds : List ℕ → Slot
+  Starts : ℕ → Slot
+
+abbrev pub slots : List (Option ℕ) → List ℕ → List Slot
+slots [] _ = []
+slots (some size ∷ kinds) bytes = Holds (take size bytes) ∷ slots kinds (drop size bytes)
+slots (none ∷ kinds) bytes = Starts (number (take 4 bytes)) ∷ slots kinds (drop 4 bytes)
+
+-- Where the next body starts, or the end of the input if there is none.
+abbrev pub next_start : List Slot → ℕ → ℕ
+next_start [] end = end
+next_start (Holds _ ∷ rest) end = next_start rest end
+next_start (Starts at ∷ rest) end = at
+
+-- The bodies lie one after the other, from `at` on.
+abbrev pub InOrder : (at : ℕ) → List Slot → (end : ℕ) → Type 0
+InOrder at [] end = at ≤ end
+InOrder at (Holds _ ∷ rest) end = InOrder at rest end
+InOrder at (Starts start ∷ rest) end = (at ≤ start) × InOrder start rest end
+
+-- The parts that the slots stand for.
+abbrev pub filled : List Slot → (end : ℕ) → List ℕ → List Part
+filled [] _ _ = []
+filled (Holds bytes ∷ rest) end input = Fixed bytes ∷ filled rest end input
+filled (Starts start ∷ rest) end input =
+    Variable (take (next_start rest end - start) (drop start input)) ∷ filled rest end input
+
+-- The whole check. If no slot has an offset, the front has to be all that there is.
+abbrev pub IsWellFormed : List (Option ℕ) → List ℕ → Type 0
+IsWellFormed kinds input =
+    (rooms kinds ≤ length input) × (next_start (slots kinds input) (length input) ≡ rooms kinds)
+      × InOrder (rooms kinds) (slots kinds input) (length input)
+
+-- ---- The same for elements that are all of variable size
+
+-- The first `count` offsets.
+abbrev pub table : (count : ℕ) → List ℕ → List ℕ
+table zero _ = []
+table (suc count) bytes = number (take 4 bytes) ∷ table count (drop 4 bytes)
+
+abbrev pub Follow : (at : ℕ) → List ℕ → (end : ℕ) → Type 0
+Follow at [] end = at ≤ end
+Follow at (start ∷ rest) end = (at ≤ start) × Follow start rest end
+
+-- The first body starts where the offsets end, and each other one not before the one in front of it.
+abbrev pub IsTable : (fixed : ℕ) → List ℕ → (end : ℕ) → Type 0
+IsTable _ [] _ = Unit {0}
+IsTable fixed (start ∷ rest) end = (start ≡ fixed) × Follow start rest end
+
+abbrev pub HasTable : (count : ℕ) → List ℕ → Type 0
+HasTable count bytes = (4 * count ≤ length bytes) × IsTable (4 * count) (table count bytes) (length bytes)
+
+abbrev pub first_of : List ℕ → ℕ → ℕ
+first_of [] end = end
+first_of (start ∷ _) _ = start
+
+abbrev pub bodies : List ℕ → List ℕ → List (List ℕ)
+bodies [] _ = []
+bodies (start ∷ rest) input =
+    take (first_of rest (length input) - start) (drop start input) ∷ bodies rest input
+
+-- ---- Containers
+
+-- What one more field does to the front of a container, to what waits for its end, and to neither if the
+-- offset would be too large.
+abbrev pub Adds : Option ℕ → List ℕ → (offset : ℕ) → (front waiting front' waiting' : List ℕ) → Type 0
+Adds (some _) bytes offset front waiting front' waiting' = (front' ≡ front ++ bytes) × (waiting' ≡ waiting)
+Adds none bytes offset front waiting front' waiting' =
+    (front' ≡ front ++ little 4 (offset + length waiting)) × (waiting' ≡ waiting ++ bytes)
+
+-- A size as a program holds it.
+abbrev pub capped : Option ℕ → Option ℕ
+capped (some size) = some (min size (2 ^ 64 - 1))
+capped none = none
+
+-- The bytes of each part.
+abbrev pub contents : List Part → List (List ℕ)
+contents [] = []
+contents (Fixed bytes ∷ parts) = bytes ∷ contents parts
+contents (Variable bytes ∷ parts) = bytes ∷ contents parts

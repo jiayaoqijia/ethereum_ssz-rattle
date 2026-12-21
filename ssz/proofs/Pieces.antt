@@ -1,0 +1,140 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- How a container is taken apart: once forward through its front, once backward from its last field.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.ssz.specs.Lemmas.Slots use order-end, order-start
+from Rattle.ssz.specs.Reading use
+    Holds, InOrder, IsWellFormed, Slot, Starts, contents, filled, next_start, number, room, rooms, slots
+from native.List use drop, get_elem?, length, length-drop, take
+from std.List use List, [], append-nil, append_assoc, map, reverse, reverse-append, reverse-cons, reverse-reverse, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- `found` is what the front holds so far, `kinds'` are the types that are left, and `rest` is their part.
+abbrev pub Front :
+    (kinds : List (Option ℕ)) (input : List ℕ) (found : List Slot) (kinds' : List (Option ℕ)) (rest : List ℕ) → Type 0
+Front kinds input found kinds' rest =
+    (found ++ slots kinds' rest ≡ slots kinds input) × (length rest + rooms kinds ≡ length input + rooms kinds')
+
+pub front-start : (kinds : List (Option ℕ)) (input : List ℕ) → Front kinds input [] kinds input
+front-start kinds input = (refl, refl)
+
+pub front-fixed : (kinds : List (Option ℕ)) (input : List ℕ) (found : List Slot) (w : ℕ) (kinds' : List (Option ℕ))
+    (rest : List ℕ) → Front kinds input found (some w ∷ kinds') rest → w ≤ length rest →
+    Front kinds input (found ++ [ Holds (take w rest) ]) kinds' (drop w rest)
+front-fixed kinds input found w kinds' rest front fits =
+    (append_assoc found [ Holds (take w rest) ] (slots kinds' (drop w rest)) ∙ front.0,
+      omega (front.1, length-drop w rest, fits))
+
+pub front-variable : (kinds : List (Option ℕ)) (input : List ℕ) (found : List Slot) (kinds' : List (Option ℕ))
+    (rest : List ℕ) → Front kinds input found (none ∷ kinds') rest → 4 ≤ length rest →
+    Front kinds input (found ++ [ Starts (number (take 4 rest)) ]) kinds' (drop 4 rest)
+front-variable kinds input found kinds' rest front fits =
+    (append_assoc found [ Starts (number (take 4 rest)) ] (slots kinds' (drop 4 rest)) ∙ front.0,
+      omega (front.1, length-drop 4 rest, fits))
+
+pub front-short : (kinds : List (Option ℕ)) (input : List ℕ) (found : List Slot) (kind : Option ℕ)
+    (kinds' : List (Option ℕ)) (rest : List ℕ) → Front kinds input found (kind ∷ kinds') rest →
+    length rest < room kind → IsWellFormed kinds input → ⊥
+front-short kinds input found kind kinds' rest front short good = omega (front.1, short, good.0)
+
+-- `found` is what is left of the front, `items` are the fields after that, and `start` is where they start.
+abbrev pub Back : (all : List Slot) (input : List ℕ) (found : List Slot) (items : List (List ℕ)) (start : ℕ) → Type 0
+Back all input found items start =
+    (done : List Slot) × (found ++ done ≡ all) × (start ≡ next_start done (length input))
+      × InOrder 0 done (length input) × (items ≡ reverse (contents (filled done (length input) input)))
+
+pub back-start : (all : List Slot) (input : List ℕ) → Back all input all [] (length input)
+back-start all input = ([], append-nil all, refl, omega, refl)
+
+pub back-fixed : (all : List Slot) (input : List ℕ) (found : List Slot) (items : List (List ℕ)) (start : ℕ)
+    (bytes : List ℕ) → Back all input (found ++ [ Holds bytes ]) items start →
+    Back all input found (items ++ [ bytes ]) start
+back-fixed all input found items start bytes (done, split, next, order, is) =
+    (Holds bytes ∷ done, sym (append_assoc found [ Holds bytes ] done) ∙ split, next, order,
+      ap (λ l. l ++ [ bytes ]) is ∙ sym (reverse-cons bytes (contents (filled done (length input) input))))
+
+pub back-variable : (all : List Slot) (input : List ℕ) (found : List Slot) (items : List (List ℕ)) (start at : ℕ) →
+    Back all input (found ++ [ Starts at ]) items start → at ≤ start →
+    Back all input found (items ++ [ take (start - at) (drop at input) ]) at
+back-variable all input found items start at (done, split, next, order, is) le =
+    (Starts at ∷ done, sym (append_assoc found [ Starts at ] done) ∙ split, refl,
+      (omega, tighten at done (length input) (subst (λ n. at ≤ n) next le) order),
+      ap (λ l. l ++ [ take (start - at) (drop at input) ]) is
+      ∙ sym (reverse-cons (take (start - at) (drop at input)) (contents (filled done (length input) input)))
+      ∙ ap (λ n. reverse (take (n - at) (drop at input) ∷ contents (filled done (length input) input))) next)
+  where
+    tighten : (low : ℕ) (ss : List Slot) (end : ℕ) → low ≤ next_start ss end → InOrder 0 ss end → InOrder low ss end
+    tighten low [] end le order = le
+    tighten low (Holds _ ∷ ss) end le order = tighten low ss end le order
+    tighten low (Starts s ∷ ss) end le order = (le, order.1)
+
+pub back-end : (all : List Slot) (input : List ℕ) (found : List Slot) (items : List (List ℕ)) (start : ℕ) →
+    Back all input found items start → start ≤ length input
+back-end all input found items start (done, split, next, order, is) =
+    omega (next, order-end 0 done (length input) order)
+
+inside : (low : ℕ) (found : List Slot) (at : ℕ) (done : List Slot) (end : ℕ) →
+    InOrder low (found ++ ([ Starts at ] ++ done)) end → at ≤ next_start done end
+inside low [] at done end order = order-start at done end order.1
+inside low (Holds _ ∷ found) at done end order = inside low found at done end order
+inside low (Starts s ∷ found) at done end order = inside s found at done end order.1
+
+pub back-refused : (all : List Slot) (input : List ℕ) (found : List Slot) (items : List (List ℕ)) (start at low : ℕ) →
+    Back all input (found ++ [ Starts at ]) items start → (at ≤ start → ⊥) → InOrder low all (length input) → ⊥
+back-refused all input found items start at low (done, split, next, order, is) wrong good =
+    let whole : found ++ ([ Starts at ] ++ done) ≡ all = sym (append_assoc found [ Starts at ] done) ∙ split in
+    let le : at ≤ next_start done (length input) =
+      inside low found at done (length input) (subst (λ ss. InOrder low ss (length input)) (sym whole) good) in
+      wrong (subst (λ n. at ≤ n) (sym next) le)
+
+pub back-done : (all : List Slot) (input : List ℕ) (items : List (List ℕ)) (start : ℕ) →
+    Back all input [] items start →
+    (start ≡ next_start all (length input)) × (InOrder start all (length input))
+      × (reverse items ≡ contents (filled all (length input) input))
+back-done all input items start (done, split, next, order, is) =
+    (next ∙ ap (λ ss. next_start ss (length input)) split,
+      subst (λ ss. InOrder start ss (length input)) split
+        (subst (λ n. InOrder n done (length input)) (sym next) (from_first done (length input) order)),
+      ap reverse is ∙ reverse-reverse (contents (filled done (length input) input))
+      ∙ ap (λ ss. contents (filled ss (length input) input)) split)
+  where
+    from_first : (ss : List Slot) (end : ℕ) → InOrder 0 ss end → InOrder (next_start ss end) ss end
+    from_first [] end order = omega
+    from_first (Holds _ ∷ ss) end order = from_first ss end order
+    from_first (Starts s ∷ ss) end order = (omega, order.1)
+
+-- ---- Taking the last item off
+
+pub popped : {A : Type 0} (l front : List A) (x : A) → get_elem? l (length l - 1) ≡ some x →
+    front ≡ take (length l - 1) l → l ≡ front ++ [ x ]
+popped [] front x last is = cc
+popped (y ∷ l) front x last is =
+    let n : length (y ∷ l) - 1 ≡ length l = omega in
+      sym (ap (λ r. r ++ [ x ]) (is ∙ ap (λ k. take k (y ∷ l)) n)
+        ∙ whole (y ∷ l) (length l) x refl (sym (ap (get_elem? (y ∷ l)) n) ∙ last))
+  where
+    whole : {A : Type 0} (l : List A) (n : ℕ) (x : A) → length l ≡ suc n → get_elem? l n ≡ some x →
+        take n l ++ [ x ] ≡ l
+    whole [] n x size last = absurd (omega size)
+    whole (y ∷ []) zero x size last =
+        let same : y ≡ x = cc in ap (λ z. [ z ]) (sym same)
+    whole (y ∷ z ∷ l) zero x size last = absurd (omega size)
+    whole (y ∷ l) (suc n) x size last = ap (λ r. y ∷ r) (whole l n x (omega size) last)
+
+pub map-snoc : {A B : Type 0} (f : A → B) (l : List A) (x : A) → map f (l ++ [ x ]) ≡ map f l ++ [ f x ]
+map-snoc f [] x = refl
+map-snoc f (y ∷ l) x = ap (λ r. f y ∷ r) (map-snoc f l x)
+
+-- The same for the last item of a list that is read from its end.
+pub reversed : (l front : List (List ℕ)) (x bytes : List ℕ) (rest : List (List ℕ)) → l ≡ front ++ [ x ] →
+    reverse l ≡ bytes ∷ rest → (reverse front ≡ rest) × (x ≡ bytes)
+reversed l front x bytes rest is order =
+    let whole : x ∷ reverse front ≡ bytes ∷ rest = sym (ap reverse is ∙ reverse-append front [ x ]) ∙ order in
+      (cc, cc)
+
+pub length-zero : {A : Type 0} (l : List A) → length l ≡ 0 → l ≡ []
+length-zero [] is = refl
+length-zero (x ∷ l) is = absurd (omega is)

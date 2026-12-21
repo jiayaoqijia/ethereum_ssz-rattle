@@ -1,0 +1,12 @@
+{
+  "name": "ethereum_ssz-rattle",
+  "version": "0.1.0",
+  "description": "Use ethereum_ssz-rattle, Ethereum's Simple Serialize (SSZ) with hash tree roots and Merkle proofs, proved for Rattle.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/ethereum_ssz-rattle",
+  "repository": "https://github.com/jiayaoqijia/ethereum_ssz-rattle"
+}

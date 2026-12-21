@@ -1,0 +1,58 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The code's shorter forms of `Ch` and `Maj` give the standard's, and the library's rotation is the standard's.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.sha256.specs.Fips use ch, maj, rotr
+from native.Bits use
+    bit_not, bit_not_of_lt, bit_or_comm, digit_laws, eq_of_test_bit-eq, mul-two-pow-bit_or, test_bit,
+    test_bit_of_lt-two-pow, two-pow-pos
+from native.Bool use ltb
+from native.Nat use add-mul, div-add-mod', div-lt_iff_lt-mul, mod-lt, mul-le-mul_right, mul_assoc, pow-add, suc-mul
+from std.Bool use false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub choose-is : (x y z : ℕ) → x < 2 ^ 32 → y < 2 ^ 32 → z < 2 ^ 32 →
+    bit_xor z (bit_and x (bit_xor y z)) ≡ ch x y z
+unfolding ch
+choose-is x y z small_x small_y small_z =
+    let not_x : 2 ^ 32 - 1 - x ≡ bit_not 32 x = sym (bit_not_of_lt 32 x small_x) in
+    let digits : bit_xor z (bit_and x (bit_xor y z)) ≡ bit_xor (bit_and x y) (bit_and (bit_not 32 x) z) =
+      eq_of_test_bit-eq _ _ λ i.
+        let cases : (i < 32) ⊎ (32 ≤ i) = omega in
+        elim cases [
+          | inl low ↦ let test : ltb i 32 ≡ true = grind in simp (digit_laws, test) grind_qf
+          | inr high ↦
+            let test : ltb i 32 ≡ false = grind in
+            let none : test_bit z i ≡ false = test_bit_of_lt-two-pow 32 z i small_z high in
+            let none_x : test_bit x i ≡ false = test_bit_of_lt-two-pow 32 x i small_x high in
+            simp (digit_laws, test, none, none_x) grind_qf ] in
+    digits ∙ ap (λ n. bit_xor (bit_and x y) (bit_and n z)) (sym not_x)
+
+pub most-is : (x y z : ℕ) → bit_or (bit_and x y) (bit_and z (bit_or x y)) ≡ maj x y z
+unfolding maj
+most-is x y z = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+
+-- The two parts of a rotation share no bit, so that their sum is also their `or`.
+pub turned : (n x : ℕ) → n ≤ 32 → x < 2 ^ 32 → (x * 2 ^ (32 - n) + x / 2 ^ n) % 2 ^ 32 ≡ rotr n x
+turned n x below small =
+    let m = 2 ^ n in
+    let left = 32 - n in
+    let high = x % m in
+    let low = x / m in
+    let whole : m * 2 ^ left ≡ 2 ^ 32 =
+      sym (pow-add 2 n left) ∙ ap (λ k. 2 ^ k) {y = 32} (omega only below) in
+    let split : x * 2 ^ left ≡ low * 2 ^ 32 + high * 2 ^ left =
+      ap (λ it. it * 2 ^ left) (sym (div-add-mod' x m)) ∙ add-mul (low * m) high (2 ^ left)
+      ∙ ap (λ it. it + high * 2 ^ left) (mul_assoc low m (2 ^ left) ∙ ap (λ it. low * it) whole) in
+    let room : high * 2 ^ left + 2 ^ left ≤ 2 ^ 32 =
+      grind only (mul-le-mul_right (2 ^ left) (mod-lt x (two-pow-pos n)), suc-mul high (2 ^ left), whole) in
+    let fits : low < 2 ^ left = (div-lt_iff_lt-mul (two-pow-pos n)).1 (omega only (whole, small)) in
+    let kept : x * 2 ^ left % 2 ^ 32 ≡ high * 2 ^ left = omega only (split, room, fits) in
+    let sum : bit_or low (x * 2 ^ left % 2 ^ 32) ≡ high * 2 ^ left + low =
+      bit_or_comm low (x * 2 ^ left % 2 ^ 32) ∙ ap (λ it. bit_or it low) kept
+      ∙ mul-two-pow-bit_or left high low fits in
+    let all : (x * 2 ^ left + low) % 2 ^ 32 ≡ high * 2 ^ left + low = omega only (split, room, fits) in
+    all ∙ sym sum

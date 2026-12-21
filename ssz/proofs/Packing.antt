@@ -1,0 +1,330 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of `bits.rs`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Packing ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use log2, suc, zero
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Numbers.Integers.Bits use one_shifted
+from Rattle.core.specs.Numbers.Bits use LeadingZeros
+from Rattle.ssz.crate.needs use
+    bits-impl-BitLaws-for-Bits-check_vector-returns-goal,
+    bits-impl-BitLaws-for-Bits-check_vector-returns-then-rest-eq0-goal,
+    bits-impl-BitLaws-for-Bits-check_vector-returns-then-shr-ne0-goal,
+    bits-impl-BitLaws-for-Bits-read_list-returns-goal,
+    bits-impl-BitLaws-for-Bits-read_list-returns-then-last-eq0-goal,
+    bits-impl-BitLaws-for-Bits-read_list-returns-then-truncating_cast-limit-goal,
+    bits-impl-BitLaws-for-Bits-read_list-sub-then-top-gt0-allowed-goal,
+    bits-impl-BitLaws-for-Bits-write_list-returns-goal,
+    bits-impl-BitLaws-for-Bits-write_list-returns-then-rest-eq0-goal,
+    bits-impl-Decode-for-BitVector-N-from_ssz_bytes-returns-goal,
+    bits-impl-Decode-for-BitVector-N-ssz_fixed_len-returns-goal,
+    bits-impl-Encode-for-BitList-N-ssz_bytes_len-returns-goal,
+    bits-impl-Encode-for-BitVector-N-ssz_append-returns-goal,
+    bits-impl-Encode-for-BitVector-N-ssz_bytes_len-returns-goal,
+    bits-impl-Encode-for-BitVector-N-ssz_fixed_len-returns-goal
+from Rattle.ssz.specs.Bits use IsRow, bitlist, bitvector
+from Rattle.ssz.specs.Lemmas.Packed use
+    at_size, closed, delimited, filled_row, front-bytes, number-append, number-below, only_row, opened, opened_whole, power
+from Rattle.ssz.specs.Lemmas.Slots use each_byte, length-little, little-number, reach
+from Rattle.ssz.specs.Reading use Answers, AreBytes, Within, number
+from Rattle.ssz.specs.Serialize use little
+from RattleGenerated.Prelude use
+    Err, List, None, Ok, Option, Result, Some, [], inl, inr, length, min, refl, true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌,
+    ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.Bits use log2_self-le, lt-log2_self, two-pow-le-two-pow, two-pow-pos
+from native.List use length-append
+from native.Nat use div-eq_of_lt, div-lt_iff_lt-mul, mod-eq_of_lt
+from std.List use append_assoc
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+-- ---- Bit vectors
+
+whole_row : (bytes : List ℕ) (count : ℕ) → AreBytes bytes → length bytes ≡ (count + 7) / 8 → count % 8 ≡ 0 →
+    number bytes < 2 ^ count
+whole_row bytes count each size none_left =
+    let same : 8 * length bytes + 0 ≡ count = omega only (size, none_left) in
+    omega (number-below bytes each, power (length bytes) 0, ap (λ n. 2 ^ n) same)
+
+pub bits-impl-BitLaws-for-Bits-check_vector-returns-then-rest-eq0 {𝓁} : bits-impl-BitLaws-for-Bits-check_vector-returns-then-rest-eq0-goal {𝓁}
+bits-impl-BitLaws-for-Bits-check_vector-returns-then-rest-eq0 known =
+    let bytes = known.args.bytes.now in
+    let none_left : known.args.count % 8 ≡ 0 = sym known.rest.is ∙ known.if-rest-eq0-2.is in
+    let size : length bytes ≡ (known.args.count + 7) / 8 =
+      sym known.len.ensures.value ∙ known.if-truncating_cast-size.is
+      ∙ grind only (known.size.is, known.if-rest-eq0.branch, known.rest.is, none_left) in
+    ((size, whole_row bytes known.args.count (each_byte bytes known.ranges.bytes-items) size none_left), tt)
+
+pub bits-impl-BitLaws-for-Bits-check_vector-returns-then-shr-ne0 {𝓁} : bits-impl-BitLaws-for-Bits-check_vector-returns-then-shr-ne0-goal {𝓁}
+bits-impl-BitLaws-for-Bits-check_vector-returns-then-shr-ne0 known (size, low) =
+    let bytes = known.args.bytes.now in
+    let count = known.args.count in
+    let front = known.in-Some.field-0.1.now in
+    let last = known.in-Some.field-0.0.now in
+    let cut : bytes ≡ front ++ [ last ] = grind_qf only (known.split_last.ensures.value, known.in-Some.is) in
+    let row : IsRow count (front ++ [ last ]) =
+      subst (IsRow count) cut (size, each_byte bytes known.ranges.bytes-items, low) in
+    let is = known.rest.is in
+    let some_left : count % 8 ≡ 0 → ⊥ = λ it. known.if-rest-eq0-2.is (is ∙ it) in
+    let less = (at_size front last count row some_left).1 in
+    known.if-shr-ne0.is (ap (λ n. last / 2 ^ n) is ∙ div-eq_of_lt less)
+
+pub bits-impl-BitLaws-for-Bits-check_vector-returns {𝓁} : bits-impl-BitLaws-for-Bits-check_vector-returns-goal {𝓁}
+bits-impl-BitLaws-for-Bits-check_vector-returns known =
+    let bytes = known.args.bytes.now in
+    let count = known.args.count in
+    let is = known.rest.is in
+    let some_left : count % 8 ≡ 0 → ⊥ = λ it. known.if-rest-eq0-2.is (is ∙ it) in
+    let size : length bytes ≡ (count + 7) / 8 =
+      sym known.len.ensures.value ∙ known.if-truncating_cast-size.is
+      ∙ grind only (known.size.is, known.if-rest-eq0.branch, is, some_left) in
+    elim known.match-split_last.branch [
+      | inl way ↦
+        let front = way.in-Some.field-0.1.now in
+        let last = way.in-Some.field-0.0.now in
+        let cut : bytes ≡ front ++ [ last ] = grind_qf only (known.split_last.ensures.value, way.in-Some.is) in
+        let each = (front-bytes front [ last ] (subst AreBytes cut (each_byte bytes known.ranges.bytes-items))).0 in
+        let less : last < 2 ^ (count % 8) =
+          (let it = (div-lt_iff_lt-mul (two-pow-pos known.rest.result)).0 (let z = way.if-shr-ne0.is in let s : last / 2 ^ known.rest.result < 1 = omega only z in s) in
+          subst (λ n. last < 2 ^ n) is (omega only it)) in
+        let same : 8 * length front + count % 8 ≡ count =
+          omega only (size, ap length cut ∙ length-append front [ last ], some_left) in
+        let low : number bytes < 2 ^ count =
+          subst (λ n. number bytes < 2 ^ n) same
+            (subst (λ b. number b < 2 ^ (8 * length front + count % 8)) (sym cut) (filled_row front last (count % 8) less each)) in
+        subst (λ r. Answers ((length bytes ≡ (count + 7) / 8) × (number bytes < 2 ^ count)) (λ _. ⊤) r) (sym way.value-is)
+          ((size, low), tt)
+      | inr way ↦
+        let empty : (0 < length bytes) → ⊥ = grind_qf only (known.split_last.ensures.value, way.in-None.is) in
+        absurd (empty (omega only (size, some_left))) ]
+
+-- ---- Bit lists
+
+pub bits-impl-BitLaws-for-Bits-write_list-returns-then-rest-eq0 {𝓁} : bits-impl-BitLaws-for-Bits-write_list-returns-then-rest-eq0-goal {𝓁}
+bits-impl-BitLaws-for-Bits-write_list-returns-then-rest-eq0 known row =
+    let bytes = known.args.row.now in
+    let count = known.args.count in
+    let none_left : count % 8 ≡ 0 = sym known.rest.is ∙ known.if-rest-eq0.is in
+    let size = row.0 in
+    let same : 8 * length bytes + 0 ≡ count = omega only (size, none_left) in
+    let added : known.borrow-extend_from_slice.new ≡ known.args.out.old ++ bytes =
+      grind (with_elements, known.extend_from_slice.ensures.value) in
+    known.push.ensures.value ∙ ap (λ l. l ++ [ 1 ]) added ∙ append_assoc known.args.out.old bytes [ 1 ]
+    ∙ ap (λ l. known.args.out.old ++ l)
+      ((opened_whole bytes row.1).1 ∙ ap (λ n. bitlist n (number bytes)) same)
+
+pub bits-impl-BitLaws-for-Bits-write_list-returns {𝓁} : bits-impl-BitLaws-for-Bits-write_list-returns-goal {𝓁}
+bits-impl-BitLaws-for-Bits-write_list-returns known row =
+    let bytes = known.args.row.now in
+    let count = known.args.count in
+    let is = known.rest.is in
+    let some_left : count % 8 ≡ 0 → ⊥ = λ it. known.if-rest-eq0.is (is ∙ it) in
+    elim known.after-match-split_last.branch [
+      | inl way ↦
+        let front = way.in-Some.field-0.1.now in
+        let last = way.in-Some.field-0.0.now in
+        let cut : bytes ≡ front ++ [ last ] = grind_qf only (known.split_last.ensures.value, way.in-Some.is) in
+        let each = (front-bytes front [ last ] (subst AreBytes cut row.1)).0 in
+        let (whole, less) = at_size front last count (subst (IsRow count) cut row) some_left in
+        let most = two-pow-le-two-pow (count % 8) 7 omega in
+        let shifted : 1 * 2 ^ known.rest.result % 2 ^ 8 ≡ 2 ^ (count % 8) =
+          ap (λ n. 1 * 2 ^ n % 2 ^ 8) is ∙ one_shifted (count % 8) 8 omega in
+        let sum : way.wrapping_add.result ≡ last + 2 ^ (count % 8) =
+          (let it = way.wrapping_add.ensures.value in
+          it ∙ ap (λ n. (last + n) % 2 ^ 8) shifted ∙ mod-eq_of_lt (omega only (less, most))) in
+        let added : way.borrow-extend_from_slice-in-Some.new ≡ known.args.out.old ++ front =
+          grind (with_elements, way.extend_from_slice-in-Some.ensures.value) in
+        let value : number front + reach (length front) * last ≡ number bytes =
+          ap (λ n. number front + reach (length front) * n) (let z : last ≡ last + 256 * 0 = omega only in z)
+          ∙ sym (number-append front [ last ]) ∙ ap number (sym cut) in
+        way.push-in-Some.ensures.value ∙ ap₂ (λ l n. l ++ [ n ]) added sum
+        ∙ append_assoc known.args.out.old front [ last + 2 ^ (count % 8) ]
+        ∙ ap (λ l. known.args.out.old ++ l)
+          (sym (closed front last (count % 8) omega less each) ∙ ap₂ bitlist (sym whole) value)
+      | inr way ↦
+        let empty : (0 < length bytes) → ⊥ = grind_qf only (known.split_last.ensures.value, way.in-None.is) in
+        let size = row.0 in
+        absurd (empty (omega only (size, some_left))) ]
+
+pub bits-impl-BitLaws-for-Bits-read_list-returns-then-last-eq0 {𝓁} : bits-impl-BitLaws-for-Bits-read_list-returns-then-last-eq0-goal {𝓁}
+bits-impl-BitLaws-for-Bits-read_list-returns-then-last-eq0 known =
+    let bytes = known.args.bytes.now in
+    let front = known.in-Some.field-0.1.now in
+    let last = known.in-Some.field-0.0.now in
+    let cut : bytes ≡ front ++ [ last ] = grind_qf only (known.split_last.ensures.value, known.in-Some.is) in
+    let each = (front-bytes front [ last ] (subst AreBytes cut (each_byte bytes known.ranges.bytes-items))).0 in
+    record {
+      only_encodings = λ it is. absurd cc;
+      every_encoding = λ row count good within same short.
+        absurd (delimited front row count each good (ap (λ n. front ++ [ n ]) (sym known.if-last-eq0.is) ∙ sym cut ∙ same));
+    }
+
+-- Where the delimiter is
+top_bit : (last above top : ℕ) → LeadingZeros 8 last above → 0 < last → top ≡ 7 - above →
+    (top < 8) × (2 ^ top ≤ last) × (last < 2 ^ (top + 1))
+top_bit last above top is positive at =
+    let sum = is.above_one positive in
+    let same : log2 last ≡ top = omega only (sum, at) in
+    let next : suc (log2 last) ≡ top + 1 = omega only same in
+    (omega only (sum, same), subst (λ n. 2 ^ n ≤ last) same (log2_self-le last positive),
+      subst (λ n. last < 2 ^ n) next (lt-log2_self last))
+
+-- The row that some bytes hold
+abbrev Opens : List ℕ → List ℕ → ℕ → Type 0
+Opens bytes row count = IsRow count row × (bytes ≡ bitlist count (number row))
+
+opens : (bytes front : List ℕ) (last top : ℕ) → bytes ≡ front ++ [ last ] → AreBytes bytes → top < 8 → 2 ^ top ≤ last →
+    last < 2 ^ (top + 1) →
+    ((0 < top) × Opens bytes (front ++ [ last - 2 ^ top ]) (8 * length front + top))
+      ⊎ ((top ≡ 0) × Opens bytes front (8 * length front + top))
+opens bytes front last zero cut each small high low =
+    let known_front = (front-bytes front [ last ] (subst AreBytes cut each)).0 in
+    let one : last ≡ 1 = omega in
+    let it = opened_whole front known_front in
+    inr (refl, (it.0, cut ∙ ap (λ n. front ++ [ n ]) one ∙ it.1))
+opens bytes front last (suc top) cut each small high low =
+    let known_front = (front-bytes front [ last ] (subst AreBytes cut each)).0 in
+    let it = opened front last (suc top) small omega high low known_front in
+    inl (omega, (it.0, cut ∙ it.1))
+
+pub bits-impl-BitLaws-for-Bits-read_list-sub-then-top-gt0-allowed {𝓁} : bits-impl-BitLaws-for-Bits-read_list-sub-then-top-gt0-allowed-goal {𝓁}
+bits-impl-BitLaws-for-Bits-read_list-sub-then-top-gt0-allowed known less =
+    let last = known.in-Some.field-0.0.now in
+    let zero_not = known.if-last-eq0.is in
+    let (small, high, low) = top_bit last known.leading_zeros.result known.top.result known.leading_zeros.ensures.value (omega only zero_not) known.top.is in
+    let shifted = one_shifted known.top.result 8 small in
+    absurd (omega only (less, shifted, high))
+
+pub bits-impl-BitLaws-for-Bits-read_list-returns-then-truncating_cast-limit {𝓁} : bits-impl-BitLaws-for-Bits-read_list-returns-then-truncating_cast-limit-goal {𝓁}
+bits-impl-BitLaws-for-Bits-read_list-returns-then-truncating_cast-limit known =
+    let bytes = known.args.bytes.now in
+    let front = known.in-Some.field-0.1.now in
+    let last = known.in-Some.field-0.0.now in
+    let zero_not = known.if-last-eq0.is in
+    let cut : bytes ≡ front ++ [ last ] = grind_qf only (known.split_last.ensures.value, known.in-Some.is) in
+    let (small, high, low) = top_bit last known.leading_zeros.result known.top.result known.leading_zeros.ensures.value (omega only zero_not) known.top.is in
+    let count : known.count.result ≡ 8 * length front + known.top.result =
+      known.count.is ∙ ap (λ n. 8 * n + known.top.result) known.len-2.ensures.value in
+    let over = known.if-truncating_cast-limit.is in
+    record {
+      only_encodings = λ it is. absurd cc;
+      every_encoding = λ row n good within same short.
+        let same_count : n ≡ 8 * length front + known.top.result =
+          elim (opens bytes front last known.top.result cut (each_byte bytes known.ranges.bytes-items) small high low) [
+            | inl it ↦ (only_row n (8 * length front + known.top.result) row (front ++ [ last - 2 ^ known.top.result ])
+              good it.1.0 (sym same ∙ it.1.1)).1
+            | inr it ↦ (only_row n (8 * length front + known.top.result) row front good it.1.0 (sym same ∙ it.1.1)).1 ] in
+        let most : n ≤ known.in-Some-limit.field-0 = subst (Within n) known.in-Some-limit.is within in
+        absurd (omega only (most, over, count, same_count));
+    }
+
+pub bits-impl-BitLaws-for-Bits-read_list-returns {𝓁} : bits-impl-BitLaws-for-Bits-read_list-returns-goal {𝓁}
+bits-impl-BitLaws-for-Bits-read_list-returns known =
+    let bytes = known.args.bytes.now in
+    let front = known.in-Some.field-0.1.now in
+    let last = known.in-Some.field-0.0.now in
+    let top = known.top.result in
+    let zero_not = known.if-last-eq0.is in
+    let cut : bytes ≡ front ++ [ last ] = grind_qf only (known.split_last.ensures.value, known.in-Some.is) in
+    let (small, high, low) = top_bit last known.leading_zeros.result top known.leading_zeros.ensures.value (omega only zero_not) known.top.is in
+    let count : known.count.result ≡ 8 * length front + top =
+      known.count.is ∙ ap (λ n. 8 * n + top) known.len-2.ensures.value in
+    let copied : known.to_vec-data.result ≡ front = grind (with_elements, known.to_vec-data.ensures.value) in
+    let within : Within known.count.result known.args.limit =
+      elim known.not-in-Some.branch [
+        | inl way ↦ subst (Within known.count.result) (sym way.in-None-limit.is) tt
+        | inr way ↦ subst (Within known.count.result) (sym way.in-Some-limit.is) way.if-truncating_cast-limit.is ] in
+    let opened_here : Opens bytes known.if-top-gt0.data (8 * length front + top) =
+      elim (opens bytes front last top cut (each_byte bytes known.ranges.bytes-items) small high low) [
+        | inl it ↦ elim known.if-top-gt0.branch [
+          | inl way ↦
+            subst (λ r. Opens bytes r (8 * length front + top))
+              (sym (way.data-is ∙ way.push.ensures.value ∙ ap₂ (λ l n. l ++ [ last - n ]) copied (one_shifted top 8 small))) it.1
+          | inr way ↦ absurd (let a = it.0 in let b = way.if-top-gt0.is in omega only (a, b)) ]
+        | inr it ↦ elim known.if-top-gt0.branch [
+          | inl way ↦ absurd (let a = it.0 in let b = way.if-top-gt0.is in omega only (a, b))
+          | inr way ↦ subst (λ r. Opens bytes r (8 * length front + top)) (sym (way.data-is ∙ copied)) it.1 ] ] in
+    let all : Opens bytes known.if-top-gt0.data known.count.result =
+      subst (λ n. Opens bytes known.if-top-gt0.data n) (sym count) opened_here in
+    record {
+      only_encodings = λ it is.
+        let row : known.if-top-gt0.data ≡ it.0 = cc in
+        let n : known.count.result ≡ it.1 = cc in
+        let here = subst (λ r. Opens bytes r it.1) row (subst (λ m. Opens bytes known.if-top-gt0.data m) n all) in
+        (here.0, subst (λ m. Within m known.args.limit) n within, here.1);
+      every_encoding = λ row n good fits same short.
+        let one = only_row known.count.result n known.if-top-gt0.data row all.0 good (sym all.1 ∙ same) in
+        ap₂ (λ r m. Ok (r, m)) one.0 one.1;
+    }
+
+-- ---- The types
+
+pub bits-impl-Encode-for-BitVector-N-ssz_fixed_len-returns {𝓁} : bits-impl-Encode-for-BitVector-N-ssz_fixed_len-returns-goal {𝓁}
+bits-impl-Encode-for-BitVector-N-ssz_fixed_len-returns generics known =
+    let size : generics.N / 8 + known.if-rem-eq0.value ≡ (generics.N + 7) / 8 = grind only (known.if-rem-eq0.branch) in
+    let most = known.ranges.generics-N in
+    record {
+      value = λ _. grind (size, most, known.wide_words.address_space);
+      sized = λ _ vector count good is. length-little ((generics.N + 7) / 8) (number vector.bytes) ∙ (let it : (generics.N + 7) / 8 ≡ count = cc in it);
+    }
+
+pub bits-impl-Decode-for-BitVector-N-ssz_fixed_len-returns {𝓁} : bits-impl-Decode-for-BitVector-N-ssz_fixed_len-returns-goal {𝓁}
+bits-impl-Decode-for-BitVector-N-ssz_fixed_len-returns generics known =
+    let size : generics.N / 8 + known.if-rem-eq0.value ≡ (generics.N + 7) / 8 = grind only (known.if-rem-eq0.branch) in
+    let most = known.ranges.generics-N in
+    record {
+      value = λ _. grind (size, most, known.wide_words.address_space);
+      sized = λ _ vector count good is. length-little ((generics.N + 7) / 8) (number vector.bytes) ∙ (let it : (generics.N + 7) / 8 ≡ count = cc in it);
+    }
+
+-- A row's bytes are their number's.
+pub same_row : (count : ℕ) (bytes : List ℕ) → IsRow count bytes → bitvector count (number bytes) ≡ bytes
+same_row count bytes good = ap (λ n. little n (number bytes)) (sym good.0) ∙ little-number bytes good.1
+
+pub bits-impl-Encode-for-BitVector-N-ssz_bytes_len-returns {𝓁} : bits-impl-Encode-for-BitVector-N-ssz_bytes_len-returns-goal {𝓁}
+bits-impl-Encode-for-BitVector-N-ssz_bytes_len-returns generics known _ good _ =
+    known.len.ensures.value ∙ ap length (sym (same_row generics.N known.args.self.now.bytes good))
+
+pub bits-impl-Encode-for-BitVector-N-ssz_append-returns {𝓁} : bits-impl-Encode-for-BitVector-N-ssz_append-returns-goal {𝓁}
+bits-impl-Encode-for-BitVector-N-ssz_append-returns generics known _ good _ =
+    let bytes = known.args.self.now.bytes in
+    let added : known.args.buf.new ≡ known.args.buf.old ++ bytes =
+      grind (with_elements, known.extend_from_slice.ensures.value, known.deref.ensures.value) in
+    added ∙ ap (λ l. known.args.buf.old ++ l) (sym (same_row generics.N bytes good))
+
+pub bits-impl-Decode-for-BitVector-N-from_ssz_bytes-returns {𝓁} : bits-impl-Decode-for-BitVector-N-from_ssz_bytes-returns-goal {𝓁}
+bits-impl-Decode-for-BitVector-N-from_ssz_bytes-returns generics known =
+    let bytes = known.args.bytes.now in
+    let result = known.match-check_vector.value in
+    let each = each_byte bytes known.ranges.bytes-items in
+    elim known.match-check_vector.branch [
+      | inl way ↦
+        let fits : (length bytes ≡ (generics.N + 7) / 8) × (number bytes < 2 ^ generics.N) =
+          grind_qf only (known.check_vector.ensures.value, way.in-Ok.is) in
+        let copied : way.to_vec.result ≡ bytes = grind (with_elements, way.to_vec.ensures.value) in
+        let good : IsRow generics.N bytes = (fits.0, each, fits.1) in
+        record {
+          only_encodings = λ _ vector is.
+            let same : bytes ≡ vector.bytes = grind only (copied, way.value-is, is) in
+            (subst (IsRow generics.N) same good,
+              sym (same_row generics.N bytes good) ∙ ap (λ b. bitvector generics.N (number b)) same);
+          every_encoding = λ _ vector valid is _.
+            let same : bytes ≡ vector.bytes = is ∙ same_row generics.N vector.bytes valid in
+            grind only (copied, way.value-is, same);
+        }
+      | inr way ↦
+        let no : (length bytes ≡ (generics.N + 7) / 8) × (number bytes < 2 ^ generics.N) → ⊥ =
+          grind_qf only (known.check_vector.ensures.value, way.in-Err.is) in
+        record {
+          only_encodings = λ _ vector is. absurd (grind only (way.value-is, is));
+          every_encoding = λ _ vector valid is _.
+            let same : bytes ≡ vector.bytes = is ∙ same_row generics.N vector.bytes valid in
+            absurd (no (ap length same ∙ valid.0, subst (λ b. number b < 2 ^ generics.N) (sym same) valid.2));
+        } ]
+
+pub bits-impl-Encode-for-BitList-N-ssz_bytes_len-returns {𝓁} : bits-impl-Encode-for-BitList-N-ssz_bytes_len-returns-goal {𝓁}
+bits-impl-Encode-for-BitList-N-ssz_bytes_len-returns generics known _ _ _ =
+    sym (length-little (known.args.self.now.count / 8 + 1) (number known.args.self.now.bytes + 2 ^ known.args.self.now.count))

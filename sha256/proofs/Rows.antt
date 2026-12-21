@@ -1,0 +1,182 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What one lane sees of a list of vectors.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.sha256.specs.Fips use add, compress, expand, k256, round, rounds, schedule, small_sigma0, small_sigma1, sums, word_at
+from Rattle.sha256.specs.Internal use keyed, row
+from native.Bool use ltb
+from native.List use
+    elements, ext_get_or, get_elem?, get_or, get_or-set-ne, get_or-set_same, length, length-append, length-map, lengths, map-set, map-take, set, take,
+    take-append_of_le, take_of_length-le
+from std.Bool use cond, false, true
+from std.List use List, [], map, zip_with, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Eight {ℓ} : {A : Type ℓ} → (A → ℕ → ℕ) → ℕ → (a b c d e f g h : A) → List ℕ
+Eight at k a b c d e f g h = [ at a k, at b k, at c k, at d k, at e k, at f k, at g k, at h k ]
+
+-- After the constants were added to the first `i` words
+abbrev pub KeyedTo : ℕ → List ℕ → List ℕ → Type 0
+KeyedTo i m w =
+    ((j : ℕ) → j < i → get_or w j 0 ≡ add (get_or (schedule 64 m) j 0) (get_or k256 j 0))
+      × ((j : ℕ) → i ≤ j → get_or w j 0 ≡ get_or (schedule 64 m) j 0)
+
+pub at-row {ℓ} : {A : Type ℓ} (at : A → ℕ → ℕ) (k : ℕ) (w : List A) (i : ℕ) (v : A) →
+    get_elem? w i ≡ some v → get_or (row at k w) i 0 ≡ at v k
+at-row at k [] i v is = absurd cc
+at-row at k (x ∷ w) zero v is = ap (λ it. at it k) (inside is)
+  where
+    inside : some x ≡ some v → x ≡ v
+    inside e = cc
+at-row at k (x ∷ w) (suc i) v is = at-row at k w i v is
+
+pub length-row {ℓ} : {A : Type ℓ} (at : A → ℕ → ℕ) (k : ℕ) (w : List A) → length (row at k w) ≡ length w
+length-row at k w = length-map w (λ x. at x k)
+
+pub row-set {ℓ} : {A : Type ℓ} (at : A → ℕ → ℕ) (k : ℕ) (w : List A) (i : ℕ) (v : A) →
+    row at k (set w i v) ≡ set (row at k w) i (at v k)
+row-set at k w i v = map-set (λ x. at x k) w i v
+
+-- ---- The schedule
+
+pub length-schedule : (n : ℕ) (m : List ℕ) → length (schedule n m) ≡ n
+unfolding schedule
+length-schedule zero m = refl
+length-schedule (suc n) m =
+    length-append (schedule n m) [ cond (ltb n 16) (word_at m n) (expand (schedule n m) n) ]
+    ∙ omega (length-schedule n m)
+
+-- A shorter schedule is the start of a longer one.
+pub schedule-start : (n more : ℕ) (m : List ℕ) → take n (schedule (more + n) m) ≡ schedule n m
+unfolding schedule
+schedule-start n zero m =
+    let same : zero + n ≡ n = omega in
+    ap (λ k. take n (schedule k m)) same ∙ take_of_length-le (schedule n m) (omega (length-schedule n m))
+schedule-start n (suc more) m =
+    let next : suc more + n ≡ suc (more + n) = omega in
+    let long : n ≤ length (schedule (more + n) m) = omega (length-schedule (more + n) m) in
+    ap (λ k. take n (schedule k m)) next
+    ∙ take-append_of_le n (schedule (more + n) m)
+      [ cond (ltb (more + n) 16) (word_at m (more + n)) (expand (schedule (more + n) m) (more + n)) ] long
+    ∙ schedule-start n more m
+
+pub written : (l : List ℕ) (i x : ℕ) → i < length l → take (suc i) (set l i x) ≡ take i l ++ [ x ]
+written [] i x below = absurd omega
+written (y ∷ l) zero x below = refl
+written (y ∷ l) (suc i) x below = ap (λ rest. y ∷ rest) (written l i x omega)
+
+next : (w m : List ℕ) (t x : ℕ) → t < length w → take t w ≡ schedule t m →
+    x ≡ cond (ltb t 16) (word_at m t) (expand (schedule t m) t) →
+    take (suc t) (set w t x) ≡ schedule (suc t) m
+unfolding schedule
+next w m t x below so_far is =
+    written w t x below ∙ ap (λ front. front ++ [ x ]) so_far ∙ ap (λ y. schedule t m ++ [ y ]) is
+
+-- What place `t` of the schedule holds, for the first 16 words
+pub loaded : (m : List ℕ) (t : ℕ) → t < 16 → get_or (schedule 16 m) t 0 ≡ word_at m t
+unfolding schedule
+loaded m t below =
+    let early : ltb t 16 ≡ true = grind in
+    let more : 15 - t + suc t ≡ 16 = omega in
+    let size : length (schedule t m) ≡ t = length-schedule t m in
+    let longer : get_or (schedule 16 m) t 0 ≡ get_or (take (suc t) (schedule 16 m)) t 0 = grind (elements) in
+    longer ∙ ap (λ n. get_or (take (suc t) (schedule n m)) t 0) (sym more)
+    ∙ ap (λ l. get_or l t 0) (schedule-start (suc t) (15 - t) m)
+    ∙ last (schedule t m) t (cond (ltb t 16) (word_at m t) (expand (schedule t m) t)) size
+    ∙ ap (λ b. cond b (word_at m t) (expand (schedule t m) t)) early
+  where
+    last : (l : List ℕ) (t x : ℕ) → length l ≡ t → get_or (l ++ [ x ]) t 0 ≡ x
+    last [] zero x is = refl
+    last [] (suc t) x is = absurd omega
+    last (y ∷ l) zero x is = absurd omega
+    last (y ∷ l) (suc t) x is = last l t x omega
+
+pub next-loaded : (w words m : List ℕ) (t x : ℕ) → t < length w → t < 16 → take t w ≡ schedule t m →
+    words ≡ schedule 16 m → get_or words t 0 ≡ x → take (suc t) (set w t x) ≡ schedule (suc t) m
+next-loaded w words m t x below early so_far are is =
+    let test : ltb t 16 ≡ true = grind in
+    next w m t x below so_far
+      (sym is ∙ ap (λ l. get_or l t 0) are ∙ loaded m t early
+        ∙ ap (λ b. cond b (word_at m t) (expand (schedule t m) t)) (sym test))
+
+pub next-expanded : (w m : List ℕ) (t x : ℕ) → t < length w → 16 ≤ t → take t w ≡ schedule t m →
+    x ≡ add (add (add (small_sigma1 (get_or w (t - 2) 0)) (get_or w (t - 7) 0)) (small_sigma0 (get_or w (t - 15) 0)))
+      (get_or w (t - 16) 0) →
+    take (suc t) (set w t x) ≡ schedule (suc t) m
+unfolding expand
+next-expanded w m t x below late so_far is =
+    let test : ltb t 16 ≡ false = grind in
+    let r2 : get_or (take t w) (t - 2) 0 ≡ get_or w (t - 2) 0 = grind (elements) in
+    let r7 : get_or (take t w) (t - 7) 0 ≡ get_or w (t - 7) 0 = grind (elements) in
+    let r15 : get_or (take t w) (t - 15) 0 ≡ get_or w (t - 15) 0 = grind (elements) in
+    let r16 : get_or (take t w) (t - 16) 0 ≡ get_or w (t - 16) 0 = grind (elements) in
+    let same : x ≡ expand (take t w) t = rw (r2, r7, r15, r16) is in
+    next w m t x below so_far
+      (same ∙ ap (λ front. expand front t) so_far
+        ∙ ap (λ b. cond b (word_at m t) (expand (schedule t m) t)) (sym test))
+
+pub all-loaded : (w m : List ℕ) → length w ≡ 64 → take 64 w ≡ schedule 64 m → KeyedTo 0 m w
+all-loaded w m size are =
+    ((λ j below. absurd omega), λ j _. ap (λ l. get_or l j 0) (sym (take_of_length-le w {i = 64} (omega size)) ∙ are))
+
+pub keyed-next : (w m : List ℕ) (i x : ℕ) → i < length w → KeyedTo i m w →
+    x ≡ add (get_or w i 0) (get_or k256 i 0) → KeyedTo (suc i) m (set w i x)
+keyed-next w m i x below so_far is =
+    ((λ j before.
+      let cases : (j ≡ i) ⊎ (j < i) = omega in
+      elim cases [
+        | inl same ↦ rw same (get_or-set_same w i x 0 below ∙ is ∙ ap (λ y. add y (get_or k256 i 0)) (so_far.1 i omega))
+        | inr earlier ↦ get_or-set-ne w i j x 0 (λ same. absurd (omega (same, earlier))) ∙ so_far.0 j earlier ]),
+    λ j after. get_or-set-ne w i j x 0 (λ same. absurd (omega (same, after))) ∙ so_far.1 j omega)
+
+at-zip : (xs ys : List ℕ) (j : ℕ) → j < length xs → length xs ≡ length ys →
+    get_or (zip_with add xs ys) j 0 ≡ add (get_or xs j 0) (get_or ys j 0)
+unfolding zip_with
+at-zip [] ys j below same = absurd omega
+at-zip (x ∷ xs) [] j below same = absurd omega
+at-zip (x ∷ xs) (y ∷ ys) zero below same = refl
+at-zip (x ∷ xs) (y ∷ ys) (suc j) below same = at-zip xs ys j omega omega
+
+length-zip : (xs ys : List ℕ) → length xs ≡ length ys → length (zip_with add xs ys) ≡ length xs
+unfolding zip_with
+length-zip [] ys same = refl
+length-zip (x ∷ xs) [] same = absurd omega
+length-zip (x ∷ xs) (y ∷ ys) same = omega (length-zip xs ys omega)
+
+constants : length k256 ≡ 64
+unfolding k256
+constants = refl
+
+pub all-keyed : (w m : List ℕ) → length w ≡ 64 → KeyedTo 64 m w → w ≡ keyed m
+all-keyed w m size are =
+    let long : length (schedule 64 m) ≡ 64 = length-schedule 64 m in
+    let same : length (schedule 64 m) ≡ length k256 = long ∙ sym constants in
+    ext_get_or 0 w (keyed m) (size ∙ sym long ∙ sym (length-zip (schedule 64 m) k256 same))
+      λ j below. are.0 j omega ∙ sym (at-zip (schedule 64 m) k256 j omega same)
+
+pub at-keyed : (m : List ℕ) (j : ℕ) → j < 64 →
+    get_or (keyed m) j 0 ≡ add (get_or (schedule 64 m) j 0) (get_or k256 j 0)
+at-keyed m j below =
+    let long : length (schedule 64 m) ≡ 64 = length-schedule 64 m in
+    at-zip (schedule 64 m) k256 j omega (long ∙ sym constants)
+
+-- The eight values of a state
+pub eight {ℓ} : {A : Type ℓ} (at : A → ℕ → ℕ) (k : ℕ) (l : List A) (a b c d e f g h : A) → length l ≡ 8 →
+    get_elem? l 0 ≡ some a → get_elem? l 1 ≡ some b → get_elem? l 2 ≡ some c → get_elem? l 3 ≡ some d →
+    get_elem? l 4 ≡ some e → get_elem? l 5 ≡ some f → get_elem? l 6 ≡ some g → get_elem? l 7 ≡ some h →
+    row at k l ≡ Eight at k a b c d e f g h
+eight at k [] _ _ _ _ _ _ _ _ size _ _ _ _ _ _ _ _ = absurd omega
+eight at k (x0 ∷ []) _ _ _ _ _ _ _ _ size _ _ _ _ _ _ _ _ = absurd omega
+eight at k (x0 ∷ x1 ∷ []) _ _ _ _ _ _ _ _ size _ _ _ _ _ _ _ _ = absurd omega
+eight at k (x0 ∷ x1 ∷ x2 ∷ []) _ _ _ _ _ _ _ _ size _ _ _ _ _ _ _ _ = absurd omega
+eight at k (x0 ∷ x1 ∷ x2 ∷ x3 ∷ []) _ _ _ _ _ _ _ _ size _ _ _ _ _ _ _ _ = absurd omega
+eight at k (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ []) _ _ _ _ _ _ _ _ size _ _ _ _ _ _ _ _ = absurd omega
+eight at k (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ []) _ _ _ _ _ _ _ _ size _ _ _ _ _ _ _ _ = absurd omega
+eight at k (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ []) _ _ _ _ _ _ _ _ size _ _ _ _ _ _ _ _ = absurd omega
+eight at k (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ []) a b c d e f g h size i0 i1 i2 i3 i4 i5 i6 i7 =
+    cc
+eight at k (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ l) _ _ _ _ _ _ _ _ size _ _ _ _ _ _ _ _ = absurd omega

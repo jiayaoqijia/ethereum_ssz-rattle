@@ -1,0 +1,298 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Between bytes and words, one message or eight.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Loads ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.sha256.crate.needs use
+    nodes-impl-Digests-for-Sha256-digest-loop-i-init-goal, nodes-impl-Digests-for-Sha256-digest-loop-i-preserved-goal,
+    nodes-impl-Digests-for-Sha256-digest-returns-goal, nodes-impl-Digests-for-Sha256-load-loop-pair-preserved-goal,
+    nodes-impl-Digests-for-Sha256-spread-loop-i-preserved-goal, nodes-impl-Digests-for-Sha256-spread-returns-goal,
+    nodes-impl-Digests-for-Sha256-unload-loop-i-preserved-goal, nodes-impl-Digests-for-Sha256-unload-loop-k-preserved-goal,
+    nodes-impl-Digests-for-Sha256-word-returns-goal
+from Rattle.sha256.crate.proofs.Rows use Eight, eight, length-row, row-set, written
+from Rattle.sha256.specs.Fips use bytes_of, word_at
+from Rattle.sha256.specs.Internal use row
+from native.List use
+    get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-append_right, get_or-replicate, get_or-set-ne, get_or-set_same,
+    length,
+    length-set, replicate, set, take, take_of_length-le
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub read {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (x d : A) → get_elem? l i ≡ some x → get_or l i d ≡ x
+read [] i x d is = absurd cc
+read (y ∷ l) zero x d is = cc
+read (y ∷ l) (suc i) x d is = read l i x d is
+
+pub read-next {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (x : A) → get_elem? l i ≡ some x →
+    take (suc i) l ≡ take i l ++ [ x ]
+read-next [] i x is = absurd cc
+read-next (y ∷ l) zero x is = cc
+read-next (y ∷ l) (suc i) x is = ap (λ rest. y ∷ rest) (read-next l i x is)
+
+pub put-next {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (x : A) → i < length l →
+    take (suc i) (set l i x) ≡ take i l ++ [ x ]
+put-next [] i x below = absurd omega
+put-next (y ∷ l) zero x below = refl
+put-next (y ∷ l) (suc i) x below = ap (λ rest. y ∷ rest) (put-next l i x omega)
+
+-- ---- A word
+
+word_at-is : (m : List ℕ) (t at b0 b1 b2 b3 : ℕ) → at ≡ 4 * t → get_elem? m at ≡ some b0 →
+    get_elem? m (at + 1) ≡ some b1 → get_elem? m (at + 2) ≡ some b2 → get_elem? m (at + 3) ≡ some b3 →
+    b0 * 256 ^ 3 + (b1 * 256 ^ 2 + (b2 * 256 ^ 1 + (b3 * 256 ^ 0 + 0))) ≡ word_at m t
+unfolding word_at
+word_at-is m t at b0 b1 b2 b3 is_at is0 is1 is2 is3 =
+    let r0 : get_or m (4 * t) 0 ≡ b0 = ap (λ n. get_or m n 0) (sym is_at) ∙ read m at b0 0 is0 in
+    let r1 : get_or m (4 * t + 1) 0 ≡ b1 = ap (λ n. get_or m (n + 1) 0) (sym is_at) ∙ read m (at + 1) b1 0 is1 in
+    let r2 : get_or m (4 * t + 2) 0 ≡ b2 = ap (λ n. get_or m (n + 2) 0) (sym is_at) ∙ read m (at + 2) b2 0 is2 in
+    let r3 : get_or m (4 * t + 3) 0 ≡ b3 = ap (λ n. get_or m (n + 3) 0) (sym is_at) ∙ read m (at + 3) b3 0 is3 in
+    omega only (r0, r1, r2, r3)
+
+pub nodes-impl-Digests-for-Sha256-word-returns {𝓁} : nodes-impl-Digests-for-Sha256-word-returns-goal {𝓁}
+nodes-impl-Digests-for-Sha256-word-returns known =
+    known.from_be_bytes.ensures.value.0
+    ∙ word_at-is known.args.node.now known.args.i known.at.result known.element-node.value known.element-node-2.value
+      known.element-node-3.value known.element-node-4.value known.at.is known.element-node.is known.element-node-2.is
+      known.element-node-3.is known.element-node-4.is
+
+-- ---- The digest
+
+bytes_of-append : (xs ys : List ℕ) → bytes_of (xs ++ ys) ≡ bytes_of xs ++ bytes_of ys
+unfolding bytes_of
+bytes_of-append [] ys = refl
+bytes_of-append (x ∷ xs) ys =
+    ap (λ l. x / 2 ^ 24 % 256 ∷ x / 2 ^ 16 % 256 ∷ x / 2 ^ 8 % 256 ∷ x % 256 ∷ l) (bytes_of-append xs ys)
+
+four : (l : List ℕ) (at w a b c d : ℕ) → at + 4 ≤ length l → a ≡ w / 2 ^ 24 % 256 → b ≡ w / 2 ^ 16 % 256 →
+    c ≡ w / 2 ^ 8 % 256 → d ≡ w % 256 →
+    take (at + 4) (set (set (set (set l at a) (at + 1) b) (at + 2) c) (at + 3) d) ≡ take at l ++ bytes_of [ w ]
+unfolding bytes_of
+four l at w a b c d fits is_a is_b is_c is_d =
+    let l1 : List ℕ = set l at a in
+    let l2 : List ℕ = set l1 (at + 1) b in
+    let l3 : List ℕ = set l2 (at + 2) c in
+    let s1 : length l1 ≡ length l = length-set l at a in
+    let s2 : length l2 ≡ length l = length-set l1 (at + 1) b ∙ s1 in
+    let s3 : length l3 ≡ length l = length-set l2 (at + 2) c ∙ s2 in
+    let n1 : at + 1 ≡ suc at = omega only in
+    let n2 : at + 2 ≡ suc (at + 1) = omega only in
+    let n3 : at + 3 ≡ suc (at + 2) = omega only in
+    let n4 : at + 4 ≡ suc (at + 3) = omega only in
+    let t1 : take (at + 1) l1 ≡ take at l ++ [ a ] =
+      ap (λ n. take n l1) n1 ∙ put-next l at a (omega only fits) in
+    let t2 : take (at + 2) l2 ≡ (take at l ++ [ a ]) ++ [ b ] =
+      ap (λ n. take n l2) n2 ∙ put-next l1 (at + 1) b (omega only (fits, s1)) ∙ ap (λ f. f ++ [ b ]) t1 in
+    let t3 : take (at + 3) l3 ≡ ((take at l ++ [ a ]) ++ [ b ]) ++ [ c ] =
+      ap (λ n. take n l3) n3 ∙ put-next l2 (at + 2) c (omega only (fits, s2)) ∙ ap (λ f. f ++ [ c ]) t2 in
+    let t4 : take (at + 4) (set l3 (at + 3) d) ≡ (((take at l ++ [ a ]) ++ [ b ]) ++ [ c ]) ++ [ d ] =
+      ap (λ n. take n (set l3 (at + 3) d)) n4 ∙ put-next l3 (at + 3) d (omega only (fits, s3)) ∙ ap (λ f. f ++ [ d ]) t3 in
+    let front : List ℕ = take at l in
+    let flat : (((front ++ [ a ]) ++ [ b ]) ++ [ c ]) ++ [ d ] ≡ front ++ [ a, b, c, d ] =
+      ap (λ f. (f ++ [ c ]) ++ [ d ]) (append_assoc front [ a ] [ b ])
+      ∙ ap (λ f. f ++ [ d ]) (append_assoc front [ a, b ] [ c ])
+      ∙ append_assoc front [ a, b, c ] [ d ] in
+    let same : [ a, b, c, d ] ≡ [ w / 2 ^ 24 % 256, w / 2 ^ 16 % 256, w / 2 ^ 8 % 256, w % 256 ] =
+      cc only (is_a, is_b, is_c, is_d) in
+    t4 ∙ flat ∙ ap (λ f. front ++ f) same
+
+pub nodes-impl-Digests-for-Sha256-digest-loop-i-init {𝓁} : nodes-impl-Digests-for-Sha256-digest-loop-i-init-goal {𝓁}
+unfolding bytes_of
+nodes-impl-Digests-for-Sha256-digest-loop-i-init known = (omega, refl)
+
+digit : (l : List ℕ) (w i x : ℕ) → l ≡ big_endian 4 w → get_elem? l i ≡ some x → x ≡ get_or (big_endian 4 w) i 0
+digit l w i x is at = sym (read l i x 0 at) ∙ ap (λ it. get_or it i 0) is
+
+pub nodes-impl-Digests-for-Sha256-digest-loop-i-preserved {𝓁} : nodes-impl-Digests-for-Sha256-digest-loop-i-preserved-goal {𝓁}
+nodes-impl-Digests-for-Sha256-digest-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let out = known.loop-i.out in
+    let w = known.element-state.value in
+    let state = known.args.state.now in
+    let bytes = known.to_be_bytes-bytes.result in
+    let is = known.to_be_bytes-bytes.ensures.value in
+    let next : suc i ≡ known.i.result = omega only known.i.is in
+    let more : 4 * known.i.result ≡ 4 * i + 4 = omega only known.i.is in
+    let last : known.element-bytes-4.value ≡ w % 256 =
+      digit bytes w 3 known.element-bytes-4.value is known.element-bytes-4.is ∙ omega only in
+    (omega only (known.loop-i-test.is, next),
+      ap (λ n. take n (set (set (set (set out (4 * i) known.element-bytes.value) (4 * i + 1) known.element-bytes-2.value)
+        (4 * i + 2) known.element-bytes-3.value) (4 * i + 3) known.element-bytes-4.value)) more
+      ∙ four out (4 * i) w _ _ _ _ (omega only (known.loop-i-test.is, known.ranges-loop-i.out-length))
+        (digit bytes w 0 known.element-bytes.value is known.element-bytes.is)
+        (digit bytes w 1 known.element-bytes-2.value is known.element-bytes-2.is)
+        (digit bytes w 2 known.element-bytes-3.value is known.element-bytes-3.is) last
+      ∙ ap (λ f. f ++ bytes_of [ w ]) known.loop-i.invariant.1
+      ∙ sym (bytes_of-append (take i state) [ w ])
+      ∙ ap bytes_of (sym (read-next state i w known.element-state.is) ∙ ap (λ n. take n state) next))
+
+pub nodes-impl-Digests-for-Sha256-digest-returns {𝓁} : nodes-impl-Digests-for-Sha256-digest-returns-goal {𝓁}
+nodes-impl-Digests-for-Sha256-digest-returns known =
+    let i = known.loop-i.i in
+    let out = known.loop-i.out in
+    let state = known.args.state.now in
+    let done : i ≡ 8 = omega only (known.loop-i-test.is, known.loop-i.invariant.0) in
+    sym (take_of_length-le out (omega only (known.ranges-loop-i.out-length, done))) ∙ known.loop-i.invariant.1
+    ∙ ap bytes_of (take_of_length-le state (omega only (known.ranges.state-length, done)))
+
+-- ---- Eight at once
+
+-- Word `i` of two nodes in a row
+word-of-pair : (a b : List ℕ) (i : ℕ) → length a ≡ 32 → i < 8 → word_at (a ++ b) i ≡ word_at a i
+unfolding word_at
+word-of-pair a b i size below =
+    let r0 : get_or (a ++ b) (4 * i) 0 ≡ get_or a (4 * i) 0 = get_or-append a b 0 (4 * i) omega in
+    let r1 : get_or (a ++ b) (4 * i + 1) 0 ≡ get_or a (4 * i + 1) 0 = get_or-append a b 0 (4 * i + 1) omega in
+    let r2 : get_or (a ++ b) (4 * i + 2) 0 ≡ get_or a (4 * i + 2) 0 = get_or-append a b 0 (4 * i + 2) omega in
+    let r3 : get_or (a ++ b) (4 * i + 3) 0 ≡ get_or a (4 * i + 3) 0 = get_or-append a b 0 (4 * i + 3) omega in
+    omega only (r0, r1, r2, r3)
+
+later : (a b : List ℕ) (n m : ℕ) → length a ≡ 32 → n ≡ 32 + m → get_or (a ++ b) n 0 ≡ get_or b m 0
+later a b n m size is =
+    let left : n - length a ≡ m = omega in
+    get_or-append_right a b 0 n omega ∙ ap (λ j. get_or b j 0) left
+
+pub word-of-second : (a b : List ℕ) (i j : ℕ) → length a ≡ 32 → i ≡ 8 + j → word_at (a ++ b) i ≡ word_at b j
+unfolding word_at
+word-of-second a b i j size is =
+    let r0 : get_or (a ++ b) (4 * i) 0 ≡ get_or b (4 * j) 0 = later a b (4 * i) (4 * j) size omega in
+    let r1 : get_or (a ++ b) (4 * i + 1) 0 ≡ get_or b (4 * j + 1) 0 = later a b (4 * i + 1) (4 * j + 1) size omega in
+    let r2 : get_or (a ++ b) (4 * i + 2) 0 ≡ get_or b (4 * j + 2) 0 = later a b (4 * i + 2) (4 * j + 2) size omega in
+    let r3 : get_or (a ++ b) (4 * i + 3) 0 ≡ get_or b (4 * j + 3) 0 = later a b (4 * i + 3) (4 * j + 3) size omega in
+    omega only (r0, r1, r2, r3)
+
+pub word-of-first : (a b : List ℕ) (i : ℕ) → length a ≡ 32 → i < 8 → word_at (a ++ b) i ≡ word_at a i
+word-of-first = word-of-pair
+
+halves : (nodes : List (List ℕ)) (p i : ℕ) (node : List ℕ) → length (get_or nodes (2 * p) []) ≡ 32 → i < 16 →
+    get_elem? nodes (2 * p + i / 8) ≡ some node →
+    word_at node (i % 8) ≡ word_at (get_or nodes (2 * p) [] ++ get_or nodes (2 * p + 1) []) i
+halves nodes p i node size below is =
+    let cases : (i < 8) ⊎ (8 ≤ i) = omega in
+    let here : get_or nodes (2 * p + i / 8) [] ≡ node = read nodes (2 * p + i / 8) node [] is in
+    elim cases [
+      | inl low ↦
+        let at : 2 * p + i / 8 ≡ 2 * p = omega only low in
+        let same : i % 8 ≡ i = omega only low in
+        ap (λ n. word_at n (i % 8)) (sym here ∙ ap (λ n. get_or nodes n []) at) ∙ ap (word_at (get_or nodes (2 * p) [])) same
+        ∙ sym (word-of-pair (get_or nodes (2 * p) []) (get_or nodes (2 * p + 1) []) i size low)
+      | inr high ↦
+        let at : 2 * p + i / 8 ≡ 2 * p + 1 = omega only (high, below) in
+        ap (λ n. word_at n (i % 8)) (sym here ∙ ap (λ n. get_or nodes n []) at)
+        ∙ sym (word-of-second (get_or nodes (2 * p) []) (get_or nodes (2 * p + 1) []) i (i % 8) size
+          (omega only (high, below))) ]
+
+-- One more place that holds what it should
+pub one-more {ℓ} : {A : Type ℓ} (l : List A) (i next : ℕ) (x d : A) (f : ℕ → A) → i < length l → next ≡ i + 1 →
+    ((k : ℕ) → k < i → get_or l k d ≡ f k) → x ≡ f i → (k : ℕ) → k < next → get_or (set l i x) k d ≡ f k
+one-more l i next x d f inside is_next so_far is k below =
+    let cases : (k ≡ i) ⊎ (k < i) = omega only (is_next, below) in
+    elim cases [
+      | inl same ↦ ap (λ n. get_or (set l i x) n d) same ∙ get_or-set_same l i x d inside ∙ is ∙ ap f (sym same)
+      | inr earlier ↦ get_or-set-ne l i k x d (λ same. absurd (omega only (same, earlier))) ∙ so_far k earlier ]
+
+pub at-index {ℓ} : {A : Type ℓ} (l : List A) (i : ℕ) (d : A) → i < length l → get_elem? l i ≡ some (get_or l i d)
+at-index l i d below = get_elem?-eq-get_or l d below
+
+pub nodes-impl-Digests-for-Sha256-load-loop-pair-preserved {𝓁} : nodes-impl-Digests-for-Sha256-load-loop-pair-preserved-goal {𝓁}
+nodes-impl-Digests-for-Sha256-load-loop-pair-preserved known =
+    let p = known.loop-pair.pair in
+    let nodes = known.args.nodes.now in
+    let there : 2 * p < length nodes = omega only (known.loop-pair-test.is, known.ranges.nodes-length) in
+    one-more known.loop-pair.words p known.pair.result known.word-words.result 0
+      (λ k. word_at (get_or nodes (2 * k) [] ++ get_or nodes (2 * k + 1) []) known.args.i)
+      (omega only (known.loop-pair-test.is, known.ranges-loop-pair.words-length)) known.pair.is
+      known.loop-pair.invariant
+      (known.word-words.ensures.value
+        ∙ halves nodes p known.args.i known.element-nodes.value
+          (known.ranges.nodes-items-length (2 * p) (get_or nodes (2 * p) []) (at-index nodes (2 * p) [] there))
+          known.requires known.element-nodes.is)
+
+pub nodes-impl-Digests-for-Sha256-spread-loop-i-preserved {𝓁} : nodes-impl-Digests-for-Sha256-spread-loop-i-preserved-goal {𝓁}
+nodes-impl-Digests-for-Sha256-spread-loop-i-preserved g known =
+    let i = known.loop-i.i in
+    let out = known.loop-i.out in
+    let words = known.args.words.now in
+    let v = known.splat-out.result in
+    let at : List ℕ → ℕ → ℕ = λ words k. get_or words k 0 in
+    let next : suc i ≡ known.i.result = omega only known.i.is in
+    (omega only (known.loop-i-test.is, next),
+      λ k below.
+        ap (λ n. take n (row at k (set out i v))) (sym next) ∙ ap (take (suc i)) (row-set at k out i v)
+        ∙ put-next (row at k out) i (at v k)
+          (omega only (length-row at k out, known.ranges-loop-i.out-length, known.loop-i-test.is))
+        ∙ ap (λ f. f ++ [ at v k ]) (known.loop-i.invariant.1 k below)
+        ∙ ap (λ x. take i words ++ [ x ])
+          (ap (λ it. get_or it k 0) known.splat-out.ensures.value
+            ∙ get_or-replicate known.element-words.value 0 8 below)
+        ∙ sym (read-next words i known.element-words.value known.element-words.is)
+        ∙ ap (λ n. take n words) next)
+
+pub nodes-impl-Digests-for-Sha256-spread-returns {𝓁} : nodes-impl-Digests-for-Sha256-spread-returns-goal {𝓁}
+nodes-impl-Digests-for-Sha256-spread-returns g known k below =
+    let out = known.loop-i.out in
+    let at : List ℕ → ℕ → ℕ = λ words k. get_or words k 0 in
+    sym (take_of_length-le (row at k out)
+      (omega only (length-row at k out, known.ranges-loop-i.out-length, known.loop-i-test.is)))
+    ∙ known.loop-i.invariant.1 k below
+    ∙ take_of_length-le known.args.words.now (omega only (known.ranges.words-length, known.loop-i-test.is))
+
+pub nodes-impl-Digests-for-Sha256-unload-loop-i-preserved {𝓁} : nodes-impl-Digests-for-Sha256-unload-loop-i-preserved-goal {𝓁}
+nodes-impl-Digests-for-Sha256-unload-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let words = known.loop-i.words in
+    let state = known.args.state.now in
+    let next : suc i ≡ known.i.result = omega only known.i.is in
+    (omega only (known.loop-i-test.is, next),
+      ap (λ n. take n (set words i known.to_array-words.result)) (sym next)
+      ∙ put-next words i known.to_array-words.result
+        (omega only (known.ranges-loop-i.words-length, known.loop-i-test.is))
+      ∙ ap (λ f. f ++ [ known.to_array-words.result ]) known.loop-i.invariant.1
+      ∙ ap (λ x. take i state ++ [ x ]) known.to_array-words.ensures.value
+      ∙ sym (read-next state i known.element-state.value known.element-state.is)
+      ∙ ap (λ n. take n state) next)
+
+column : (k : ℕ) (state words : List (List ℕ)) (w0 w1 w2 w3 w4 w5 w6 w7 : List ℕ) (x0 x1 x2 x3 x4 x5 x6 x7 : ℕ) →
+    words ≡ state → length state ≡ 8 →
+    get_elem? words 0 ≡ some w0 → get_elem? w0 k ≡ some x0 → get_elem? words 1 ≡ some w1 → get_elem? w1 k ≡ some x1 →
+    get_elem? words 2 ≡ some w2 → get_elem? w2 k ≡ some x2 → get_elem? words 3 ≡ some w3 → get_elem? w3 k ≡ some x3 →
+    get_elem? words 4 ≡ some w4 → get_elem? w4 k ≡ some x4 → get_elem? words 5 ≡ some w5 → get_elem? w5 k ≡ some x5 →
+    get_elem? words 6 ≡ some w6 → get_elem? w6 k ≡ some x6 → get_elem? words 7 ≡ some w7 → get_elem? w7 k ≡ some x7 →
+    [ x0, x1, x2, x3, x4, x5, x6, x7 ] ≡ row (λ words k. get_or words k 0) k state
+column k state words w0 w1 w2 w3 w4 w5 w6 w7 x0 x1 x2 x3 x4 x5 x6 x7 same size i0 j0 i1 j1 i2 j2 i3 j3 i4 j4 i5 j5 i6 j6
+    i7 j7 =
+    let at : List ℕ → ℕ → ℕ = λ words k. get_or words k 0 in
+    let each : [ x0, x1, x2, x3, x4, x5, x6, x7 ] ≡ Eight at k w0 w1 w2 w3 w4 w5 w6 w7 =
+      rw (read w0 k x0 0 j0, read w1 k x1 0 j1, read w2 k x2 0 j2, read w3 k x3 0 j3, read w4 k x4 0 j4,
+        read w5 k x5 0 j5, read w6 k x6 0 j6, read w7 k x7 0 j7) refl in
+    each ∙ sym (eight at k words w0 w1 w2 w3 w4 w5 w6 w7 (ap length same ∙ size) i0 i1 i2 i3 i4 i5 i6 i7)
+    ∙ ap (row at k) same
+
+pub nodes-impl-Digests-for-Sha256-unload-loop-k-preserved {𝓁} : nodes-impl-Digests-for-Sha256-unload-loop-k-preserved-goal {𝓁}
+nodes-impl-Digests-for-Sha256-unload-loop-k-preserved known =
+    let k = known.loop-k.k in
+    let i = known.loop-i.i in
+    let words = known.loop-i.words in
+    let state = known.args.state.now in
+    let done : i ≡ 8 = omega only (known.loop-i-test.is, known.loop-i.invariant.0) in
+    let same : words ≡ state =
+      sym (take_of_length-le words (omega only (known.ranges-loop-i.words-length, done))) ∙ known.loop-i.invariant.1
+      ∙ take_of_length-le state (omega only (known.ranges.state-length, done)) in
+    one-more known.loop-k.out k known.k.result known.digest-out.result []
+      (λ j. bytes_of (row (λ words k. get_or words k 0) j state))
+      (omega only (known.loop-k-test.is, known.ranges-loop-k.out-length)) known.k.is known.loop-k.invariant
+      (known.digest-out.ensures.value
+        ∙ ap bytes_of
+          (column k state words _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ same known.ranges.state-length known.element-words.is
+            known.element-words-2.is known.element-words-3.is known.element-words-4.is known.element-words-5.is
+            known.element-words-6.is known.element-words-7.is known.element-words-8.is known.element-words-9.is
+            known.element-words-10.is known.element-words-11.is known.element-words-12.is known.element-words-13.is
+            known.element-words-14.is known.element-words-15.is known.element-words-16.is))

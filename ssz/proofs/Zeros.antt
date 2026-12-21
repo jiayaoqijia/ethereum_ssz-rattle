@@ -1,0 +1,55 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The table in `merkle/zeros.rs` has the roots of trees of zeros. Each entry is the hash of the one before, and the
+-- checker computes these 64 hashes.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Zeros ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.sha256.specs.Fips use
+    big_sigma0, big_sigma1, bytes_of, ch, compress, digest, expand, hash, iv256, k256, maj, padding, round, rounds,
+    schedule, sha256, small_sigma0, small_sigma1, sums, word_at
+from Rattle.ssz.crate.contracts {0} use merkle-ZERO_ROOT-value, merkle-zeros-TABLE-value
+from Rattle.ssz.specs.Merkle use both, zero_chunk
+from Rattle.ssz.specs.Trees use zeros
+from native.List use get_elem?, replicate
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev Chained : List ℕ → List (List ℕ) → Type 0
+Chained below [] = Unit {0}
+Chained below (row ∷ rows) = (both below below ≡ row) × Chained row rows
+
+abbrev tail : List (List ℕ) → List (List ℕ)
+tail [] = []
+tail (_ ∷ rows) = rows
+
+chained : Chained zero_chunk (tail merkle-zeros-TABLE-value)
+unfolding
+    big_sigma0 big_sigma1 bytes_of ch compress digest expand hash iv256 k256 maj padding replicate round rounds schedule
+    sha256 small_sigma0 small_sigma1 sums word_at
+chained = (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, tt))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+reach : (base : ℕ) (below : List ℕ) (rows : List (List ℕ)) → below ≡ zeros base → Chained below rows →
+    (i : ℕ) (value : List ℕ) → get_elem? (below ∷ rows) i ≡ some value → value ≡ zeros (i + base)
+unfolding get_elem?
+reach base below rows is chain zero value found =
+    let same : base ≡ zero + base = omega in
+    let here : value ≡ below = cc in here ∙ is ∙ ap zeros same
+reach base below [] is chain (suc i) value found = absurd cc
+reach base below (row ∷ rows) is chain (suc i) value found =
+    let same : i + suc base ≡ suc i + base = omega in
+    reach (suc base) row rows (sym (chain.0) ∙ ap₂ both is is) chain.1 i value found ∙ ap zeros same
+
+pub in_table : (i : ℕ) (value : List ℕ) → get_elem? merkle-zeros-TABLE-value i ≡ some value → value ≡ zeros i
+unfolding replicate
+in_table i value found =
+    let same : i + 0 ≡ i = omega in
+    reach 0 zero_chunk (tail merkle-zeros-TABLE-value) refl chained i value found ∙ ap zeros same
+
+pub zero_root_is : merkle-ZERO_ROOT-value ≡ zero_chunk
+unfolding replicate
+zero_root_is = refl

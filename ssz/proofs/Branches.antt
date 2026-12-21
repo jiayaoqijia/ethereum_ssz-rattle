@@ -1,0 +1,180 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of `proof.rs`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Branches ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use log2, suc
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Numbers.Integers.Bits use one_shifted
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.ssz.crate.needs use
+    proof-impl-BranchLaws-for-Merkle-branch_of-loop-height-init-goal,
+    proof-impl-BranchLaws-for-Merkle-branch_of-loop-height-preserved-goal,
+    proof-impl-BranchLaws-for-Merkle-branch_of-returns-goal,
+    proof-impl-BranchLaws-for-Merkle-depth_of-returns-goal,
+    proof-impl-BranchLaws-for-Merkle-root_from_branch-returns-then-len-depth_of-goal,
+    proof-impl-BranchLaws-for-Merkle-same-loop-i-preserved-goal,
+    proof-impl-BranchLaws-for-Merkle-subtree-returns-then-i-shr-goal,
+    proof-impl-BranchLaws-for-Merkle-subtree-returns-goal
+from Rattle.ssz.specs.Lemmas.Hashed use climb-more, doubled, enough, merkleize-is, step-even, step-odd
+from Rattle.ssz.specs.Merkle use chunk_at, climb, merkleize, step, zero_chunk
+from Rattle.ssz.specs.Trees use node, tree
+from RattleGenerated.Prelude use
+    List, None, Some, [], drop, inl, inr, length, refl, take, true, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌,
+    ◌≡◌, ◌≤◌, ◌⊎◌
+from native.Bits use log2_self-le, lt-log2_self, two-pow-le-two-pow, two-pow-pos
+from native.List use drop-drop, drop_of_length-le, get_elem?, get_or, get_or-drop, length-append, length-drop, length-take
+from native.Nat use div-div-eq-div-mul, div-eq_of_lt, div-lt_iff_lt-mul
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+pub proof-impl-BranchLaws-for-Merkle-same-loop-i-preserved {𝓁} : proof-impl-BranchLaws-for-Merkle-same-loop-i-preserved-goal {𝓁}
+proof-impl-BranchLaws-for-Merkle-same-loop-i-preserved known =
+    let one = known.args.one.now in
+    let other = known.args.other.now in
+    let same : known.element-one.value ≡ known.element-other.value =
+      grind only (known.if-one-other.is) in
+    let next = known.i.is in
+    let low = known.loop-i-test.is in
+    (omega only (next, low),
+      ap (λ n. take n one) next ∙ take_next one known.loop-i.i known.element-one.is
+      ∙ ap₂ (λ front x. front ++ [ x ]) known.loop-i.invariant.1 same
+      ∙ sym (take_next other known.loop-i.i known.element-other.is) ∙ ap (λ n. take n other) (sym next))
+
+pub proof-impl-BranchLaws-for-Merkle-depth_of-returns {𝓁} : proof-impl-BranchLaws-for-Merkle-depth_of-returns-goal {𝓁}
+proof-impl-BranchLaws-for-Merkle-depth_of-returns known positive =
+    let index = known.args.index in
+    elim known.if-index-eq0.branch [
+      | inl way ↦ absurd (let z = way.if-index-eq0.is in omega only (z, positive))
+      | inr way ↦
+        let count : log2 index + 1 + way.leading_zeros.result ≡ 128 = way.leading_zeros.ensures.value.above_one positive in
+        let is = way.value-is in
+        let at : known.if-index-eq0.value ≡ log2 index = omega only (is, count) in
+        let next : suc (log2 index) ≡ known.if-index-eq0.value + 1 = omega only at in
+        (subst (λ d. 2 ^ d ≤ index) (sym at) (log2_self-le index positive),
+          subst (λ d. index < 2 ^ d) next (lt-log2_self index)) ]
+
+small_quotient : (n m : ℕ) → n < m → n / m ≡ 0
+small_quotient n m less = div-eq_of_lt less
+
+-- The depth of an index is the only one that it lies at.
+one_row : (index one other : ℕ) → 2 ^ one ≤ index → index < 2 ^ (one + 1) → 2 ^ other ≤ index → index < 2 ^ (other + 1) →
+    one ≡ other
+one_row index one other a b c d =
+    let cases : (one ≡ other) ⊎ ((one + 1 ≤ other) ⊎ (other + 1 ≤ one)) = omega only in
+    elim cases [
+      | inl it ↦ it
+      | inr (inl it) ↦ absurd (let grows = two-pow-le-two-pow (one + 1) other it in omega only (grows, b, c))
+      | inr (inr it) ↦ absurd (let grows = two-pow-le-two-pow (other + 1) one it in omega only (grows, a, d)) ]
+
+pub proof-impl-BranchLaws-for-Merkle-root_from_branch-returns-then-len-depth_of {𝓁} : proof-impl-BranchLaws-for-Merkle-root_from_branch-returns-then-len-depth_of-goal {𝓁}
+proof-impl-BranchLaws-for-Merkle-root_from_branch-returns-then-len-depth_of known (low, high) =
+    let index = known.args.index in
+    let count = length known.args.branch.now in
+    let some_row = two-pow-le-two-pow 0 count omega in
+    elim known.after-if-index-eq0-2.branch [
+      | inl way ↦ absurd (let z = way.if-index-eq0.is in omega only (z, low, some_row))
+      | inr way ↦
+        let (from, to) = way.depth_of.ensures.value (omega only (low, some_row)) in
+        way.if-len-depth_of.is (way.len.ensures.value ∙ one_row index count way.depth_of.result low high from to) ]
+
+beyond : (depth i : ℕ) (leaves : List (List ℕ)) → length leaves ≤ i * 2 ^ depth → merkleize depth [] ≡ node depth i leaves
+beyond depth i leaves far =
+    merkleize-is depth [] ∙ ap (tree zero_chunk depth) (sym (drop_of_length-le leaves far))
+
+pub proof-impl-BranchLaws-for-Merkle-subtree-returns-then-i-shr {𝓁} : proof-impl-BranchLaws-for-Merkle-subtree-returns-then-i-shr-goal {𝓁}
+proof-impl-BranchLaws-for-Merkle-subtree-returns-then-i-shr known low =
+    let depth = known.args.depth in
+    let leaves = known.args.leaves.now in
+    let width : known.width.result ≡ 2 ^ depth = known.width.is ∙ ap (λ n. 1 * 2 ^ depth % n) known.wide_words.address_space
+      ∙ one_shifted depth 64 (omega only low) in
+    let count = known.len.ensures.value in
+    let past : length leaves / 2 ^ depth < known.args.i =
+      (let it = known.if-i-shr.is in subst (λ n. n / 2 ^ depth < known.args.i) count it) in
+    let far : length leaves ≤ known.args.i * 2 ^ depth =
+      (let it = (div-lt_iff_lt-mul (two-pow-pos depth)).0 past in omega only it) in
+    known.root_at_depth-then-i-shr.ensures.value (omega only low) omega
+    ∙ beyond depth known.args.i leaves far
+
+pub proof-impl-BranchLaws-for-Merkle-subtree-returns {𝓁} : proof-impl-BranchLaws-for-Merkle-subtree-returns-goal {𝓁}
+proof-impl-BranchLaws-for-Merkle-subtree-returns known low =
+    let depth = known.args.depth in
+    let leaves = known.args.leaves.now in
+    let width : known.width.result ≡ 2 ^ depth = known.width.is ∙ ap (λ n. 1 * 2 ^ depth % n) known.wide_words.address_space
+      ∙ one_shifted depth 64 (omega only low) in
+    let start : known.start.result ≡ known.args.i * 2 ^ depth = known.start.is ∙ ap (λ w. known.args.i * w) width in
+    let rest = known.checked_subslice-rest.result.now in
+    let is : rest ≡ drop (known.args.i * 2 ^ depth) leaves =
+      known.checked_subslice-rest.ensures.picks ∙ ap (λ n. drop n leaves) start in
+    let count = known.len-2.ensures.value in
+    elim known.if-len-width.branch [
+      | inl way ↦
+        let fits : length known.if-len-width.value.now ≤ 2 ^ depth =
+          (let a = ap (λ v. length v.now) way.value-is in let b = way.if-len-width.is in omega only (a, b, count, width)) in
+        known.root_at_depth-2.ensures.value (omega only low) fits
+        ∙ merkleize-is depth known.if-len-width.value.now
+        ∙ ap (λ v. tree zero_chunk depth v.now) way.value-is ∙ ap (tree zero_chunk depth) is
+      | inr way ↦
+        let part : known.if-len-width.value.now ≡ take (2 ^ depth) rest =
+          ap (λ v. v.now) way.value-is ∙ way.checked_subslice.ensures.picks ∙ ap (λ n. take n rest) width in
+        let fits : length known.if-len-width.value.now ≤ 2 ^ depth =
+          (let a = ap length part ∙ length-take (2 ^ depth) rest in omega (a)) in
+        known.root_at_depth-2.ensures.value (omega only low) fits
+        ∙ merkleize-is depth known.if-len-width.value.now ∙ ap (tree zero_chunk depth) part
+        ∙ enough zero_chunk depth (2 ^ depth) rest omega ∙ ap (tree zero_chunk depth) is ]
+
+pub proof-impl-BranchLaws-for-Merkle-branch_of-loop-height-init {𝓁} : proof-impl-BranchLaws-for-Merkle-branch_of-loop-height-init-goal {𝓁}
+proof-impl-BranchLaws-for-Merkle-branch_of-loop-height-init known =
+    let empty = known.new-branch.ensures.value in
+    let position = known.args.position in
+    let leaves = known.args.leaves.now in
+    let one : position * 1 + 0 ≡ position = omega only in
+    (omega, omega, ap length empty, omega,
+      ap (λ b. climb (chunk_at leaves position) b position) empty ∙ ap (λ n. get_or leaves n zero_chunk) (sym one)
+      ∙ sym (get_or-drop (position * 1) leaves 0 zero_chunk))
+
+pub proof-impl-BranchLaws-for-Merkle-branch_of-loop-height-preserved {𝓁} : proof-impl-BranchLaws-for-Merkle-branch_of-loop-height-preserved-goal {𝓁}
+proof-impl-BranchLaws-for-Merkle-branch_of-loop-height-preserved known =
+    let (low, within, size, place, climbed) = known.loop-height.invariant in
+    let height = known.loop-height.height in
+    let at = known.loop-height.at in
+    let branch = known.loop-height.branch-2 in
+    let leaves = known.args.leaves.now in
+    let position = known.args.position in
+    let sibling = known.if-rem-eq1.sibling in
+    let next = known.height.is in
+    let small = known.if-height-lt64.is in
+    let inside = known.if-height-depth.is in
+    let is : known.subtree.result ≡ node height sibling leaves = known.subtree.ensures.value (omega only small) in
+    let up : step (node height at leaves) (node height sibling leaves) at ≡ node (suc height) (at / 2) leaves =
+      elim known.if-rem-eq1.branch [
+        | inl way ↦ ap (λ s. step (node height at leaves) (node height s leaves) at) (way.sibling-is ∙ way.sibling.is)
+          ∙ step-odd height at leaves way.if-rem-eq1.is
+        | inr way ↦ ap (λ s. step (node height at leaves) (node height s leaves) at) (way.sibling-is ∙ way.sibling.is)
+          ∙ step-even height at leaves way.if-rem-eq1.is ] in
+    let pushed : known.borrow-push.new ≡ branch ++ [ known.subtree.result ] = known.push.ensures.value in
+    let one : suc height ≡ height + 1 = omega only in
+    (omega only (next, small), omega only (next, inside), ap length pushed ∙ length-append branch [ known.subtree.result ] ∙ ap (λ n. n + 1) size ∙ sym next,
+      known.at.is ∙ ap (λ n. n / 2) place ∙ div-div-eq-div-mul position (2 ^ height) 2 ∙ ap (λ n. position / n) (let two = doubled height in let t : 2 ^ height * 2 ≡ 2 ^ suc height = omega only two in t) ∙ ap (λ n. position / 2 ^ n) (one ∙ sym next),
+      ap (λ b. climb (chunk_at leaves position) b position) pushed
+      ∙ climb-more (chunk_at leaves position) branch known.subtree.result position
+      ∙ ap₂ (λ n i. step n known.subtree.result i) climbed (ap (λ n. position / 2 ^ n) size ∙ sym place)
+      ∙ ap (λ s. step (node height at leaves) s at) is ∙ up
+      ∙ ap₂ (λ h i. node h i leaves) (one ∙ sym next) (sym known.at.is))
+
+pub proof-impl-BranchLaws-for-Merkle-branch_of-returns {𝓁} : proof-impl-BranchLaws-for-Merkle-branch_of-returns-goal {𝓁}
+proof-impl-BranchLaws-for-Merkle-branch_of-returns known small fits inside =
+    let (low, within, size, place, climbed) = known.loop-height.invariant in
+    let depth = known.args.depth in
+    let leaves = known.args.leaves.now in
+    let full : known.loop-height.height ≡ depth =
+      elim known.not-then-height-depth.branch [
+        | inl way ↦ (let a = way.if-height-depth.is in omega only (a, within))
+        | inr way ↦ (let a = way.if-height-lt64.is in omega only (a, within, small)) ] in
+    let first : known.loop-height.at ≡ 0 = place ∙ ap (λ n. known.args.position / 2 ^ n) full ∙ small_quotient known.args.position (2 ^ depth) inside in
+    (size ∙ full,
+      climbed ∙ ap₂ (λ h i. node h i leaves) full first
+      ∙ ap (λ n. tree zero_chunk depth (drop n leaves)) (let z : 0 * 2 ^ depth ≡ 0 = omega only in z)
+      ∙ sym (merkleize-is depth leaves))

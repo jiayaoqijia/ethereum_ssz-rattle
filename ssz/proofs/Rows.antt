@@ -1,0 +1,146 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the goals of `merkle.rs` and `proof.rs` need on rows of nodes and on chunks.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.sha256.specs.Fips use sha256
+from Rattle.sha256.specs.Nodes use joined, parents
+from Rattle.ssz.specs.Lemmas.Hashed use doubled, of_nothing, of_one, up
+from Rattle.ssz.specs.Merkle use IsDepth, IsPacked, both, bytes_in, zero_chunk
+from Rattle.ssz.specs.Lemmas.Slots use length-little, reach
+from Rattle.ssz.specs.Reading use Each
+from Rattle.ssz.specs.Roots use IsBytesRoot
+from Rattle.ssz.specs.Serialize use little
+from Rattle.ssz.specs.Trees use lifted, tree, zeros
+from native.List use
+    take-append-drop, drop, drop-append, drop-nil, drop-replicate, get_elem?, length, length-append, length-drop,
+    length-replicate, replicate, take
+from native.Nat use pow-le-pow_right
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub count-parents : (nodes : List (List ℕ)) (spare : List ℕ) → length (parents nodes spare) ≡ (length nodes + 1) / 2
+unfolding length
+count-parents [] spare = omega
+count-parents (a ∷ []) spare = omega
+count-parents (a ∷ b ∷ nodes) spare = omega (count-parents nodes spare)
+
+-- One row up
+pub ascend : (height depth : ℕ) (nodes : List (List ℕ)) → 2 ≤ length nodes → length nodes ≤ 2 ^ depth →
+    (rest : ℕ) × (suc rest ≡ depth) × (length (parents nodes (zeros height)) ≤ 2 ^ rest)
+      × (tree (zeros (suc height)) rest (parents nodes (zeros height)) ≡ tree (zeros height) depth nodes)
+ascend height zero nodes two fits = absurd omega
+ascend height (suc depth) nodes two fits =
+    (depth, refl, omega (count-parents nodes (zeros height), doubled depth, fits), sym (up (zeros height) depth nodes))
+
+only_one : (nodes : List (List ℕ)) (root : List ℕ) → get_elem? nodes 0 ≡ some root → length nodes ≤ 1 → nodes ≡ [ root ]
+unfolding get_elem? length
+only_one [] root is short = absurd (grind)
+only_one (a ∷ []) root is short = grind
+only_one (a ∷ b ∷ nodes) root is short = absurd (omega)
+
+pub at_top : (height rest : ℕ) (nodes : List (List ℕ)) (root : List ℕ) → get_elem? nodes 0 ≡ some root →
+    length nodes ≤ 1 → tree (zeros height) rest nodes ≡ lifted root height rest
+at_top height rest nodes root is short =
+    ap (tree (zeros height) rest) (only_one nodes root is short) ∙ of_one height rest root
+
+none_left : (nodes : List (List ℕ)) → length nodes ≤ 0 → nodes ≡ []
+unfolding length
+none_left [] short = refl
+none_left (a ∷ nodes) short = absurd omega
+
+pub at_nothing : (height rest : ℕ) (nodes : List (List ℕ)) → length nodes ≤ 0 →
+    tree (zeros height) rest nodes ≡ zeros (rest + height)
+at_nothing height rest nodes short =
+    ap (tree (zeros height) rest) (none_left nodes short) ∙ of_nothing height rest
+
+pub same_depth : (one other limit : ℕ) → IsDepth one limit → IsDepth other limit → one ≡ other
+same_depth one other limit a b = omega (a.1 other b.0, b.1 one a.0)
+
+pub deeper : (depth n less : ℕ) → 2 ^ depth < n → n ≤ 2 ^ less → suc depth ≤ less
+deeper depth n less above fits =
+    let cases : (suc depth ≤ less) ⊎ (less ≤ depth) = omega in
+    elim cases [
+      | inl it ↦ it
+      | inr it ↦ absurd (let grows : 2 ^ less ≤ 2 ^ depth = pow-le-pow_right omega it in omega) ]
+
+pub bytes_in-append : (one other : List (List ℕ)) → bytes_in (one ++ other) ≡ bytes_in one ++ bytes_in other
+bytes_in-append [] other = refl
+bytes_in-append (chunk ∷ one) other = ap (λ l. chunk ++ l) (bytes_in-append one other) ∙ sym (append_assoc chunk (bytes_in one) (bytes_in other))
+
+pub one_more : (chunks : List (List ℕ)) (rest bytes : List ℕ) → bytes_in chunks ++ rest ≡ bytes →
+    bytes_in (chunks ++ [ take 32 rest ]) ++ drop 32 rest ≡ bytes
+one_more chunks rest bytes is =
+    ap (λ l. l ++ drop 32 rest) (bytes_in-append chunks [ take 32 rest ] ∙ ap (λ l. bytes_in chunks ++ l) (append-nil (take 32 rest)))
+    ∙ append_assoc (bytes_in chunks) (take 32 rest) (drop 32 rest)
+    ∙ ap (λ l. bytes_in chunks ++ l) (take-append-drop 32 rest) ∙ is
+
+pub last_one : (chunks : List (List ℕ)) (rest bytes : List ℕ) → bytes_in chunks ++ rest ≡ bytes →
+    length rest % 32 ≡ length bytes % 32 → 0 < length rest → length rest < 32 →
+    IsPacked bytes (chunks ++ [ rest ++ drop (length rest) zero_chunk ])
+last_one chunks rest bytes is size filled short =
+    let fill : drop (length rest) zero_chunk ≡ replicate ((32 - length bytes % 32) % 32) 0 =
+      drop-replicate (length rest) 32 0 ∙ ap (λ n. replicate n 0) (let it : 32 - length rest ≡ (32 - length bytes % 32) % 32 = omega in it) in
+    bytes_in-append chunks [ rest ++ drop (length rest) zero_chunk ]
+    ∙ ap (λ l. bytes_in chunks ++ l) (append-nil (rest ++ drop (length rest) zero_chunk) ∙ ap (λ l. rest ++ l) fill)
+    ∙ sym (append_assoc (bytes_in chunks) rest (replicate ((32 - length bytes % 32) % 32) 0))
+    ∙ ap (λ l. l ++ replicate ((32 - length bytes % 32) % 32) 0) is
+
+nothing : (rest : List ℕ) → length rest ≡ 0 → rest ≡ []
+unfolding length
+nothing [] short = refl
+nothing (a ∷ rest) short = absurd omega
+
+pub no_last : (chunks : List (List ℕ)) (rest bytes : List ℕ) → bytes_in chunks ++ rest ≡ bytes →
+    length rest % 32 ≡ length bytes % 32 → length rest ≡ 0 → IsPacked bytes chunks
+unfolding replicate
+no_last chunks rest bytes is size none_here =
+    let fill : 0 ≡ (32 - length bytes % 32) % 32 = omega in
+    sym (append-nil (bytes_in chunks)) ∙ ap (λ l. bytes_in chunks ++ l) (sym (nothing rest none_here)) ∙ is
+    ∙ sym (append-nil bytes) ∙ ap (λ n. bytes ++ replicate n 0) fill
+
+bytes_length : (chunks : List (List ℕ)) → Each (λ chunk. length chunk ≡ 32) chunks → length (bytes_in chunks) ≡ 32 * length chunks
+unfolding length
+bytes_length [] each = refl
+bytes_length (chunk ∷ chunks) each = omega (length-append chunk (bytes_in chunks), each.0, bytes_length chunks each.1)
+
+pub count-packed : (bytes : List ℕ) (chunks : List (List ℕ)) → Each (λ chunk. length chunk ≡ 32) chunks →
+    IsPacked bytes chunks → length chunks ≡ (length bytes + 31) / 32
+count-packed bytes chunks each is =
+    let pad : ℕ = (32 - length bytes % 32) % 32 in
+    let size : 32 * length chunks ≡ length bytes + (32 - length bytes % 32) % 32 =
+      sym (bytes_length chunks each) ∙ ap length is ∙ length-append bytes (replicate pad 0)
+      ∙ ap (λ n. length bytes + n) (length-replicate pad 0) in
+    omega only size
+
+pub each_chunk : (chunks : List (List ℕ)) → ((index : ℕ) (chunk : List ℕ) → get_elem? chunks index ≡ some chunk → length chunk ≡ 32) →
+    Each (λ chunk. length chunk ≡ 32) chunks
+unfolding get_elem?
+each_chunk [] each = tt
+each_chunk (chunk ∷ chunks) each = (each 0 chunk refl, each_chunk chunks (λ index c at. each (suc index) c at))
+
+-- A number in a chunk of its own
+pub wide : (n more value : ℕ) → value < reach n → little (n + more) value ≡ little n value ++ replicate more 0
+unfolding replicate
+wide zero zero value small = refl
+wide zero (suc more) value small =
+    let none_there : value ≡ 0 = omega only small in
+    let first : value % 256 ≡ 0 = omega only none_there in
+    let next : 0 + suc more ≡ suc (0 + more) = omega only in
+    ap (λ n. little n value) next ∙ ap₂ (λ b l. b ∷ l) first (wide zero more (value / 256) (omega only none_there))
+wide (suc n) more value small =
+    let next : suc n + more ≡ suc (n + more) = omega only in
+    ap (λ m. little m value) next ∙ ap (λ l. value % 256 ∷ l) (wide n more (value / 256) (omega only small))
+
+pub one_chunk : (n value : ℕ) → 1 ≤ n → n ≤ 32 → value < reach n → IsBytesRoot 1 (little n value) (little 32 value)
+one_chunk n value some_there most small =
+    let size : length (little n value) ≡ n = length-little n value in
+    let all : n + (32 - n) ≡ 32 = omega only most in
+    let pad : 32 - n ≡ (32 - length (little n value) % 32) % 32 = omega only (size, some_there, most) in
+    ([ little 32 value ], (length-little 32 value, tt),
+      append-nil (little 32 value) ∙ ap (λ m. little m value) (sym all) ∙ wide n (32 - n) value small
+      ∙ ap (λ m. little n value ++ replicate m 0) pad,
+      (omega, 0, (omega, λ less fits. omega), refl))

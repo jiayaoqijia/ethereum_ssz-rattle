@@ -1,0 +1,13 @@
+[package]
+name = "ssz"
+description = "Ethereum's Simple Serialize, with Merkle roots and proofs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sha256 = { path = "../sha256" }

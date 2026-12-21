@@ -1,0 +1,15 @@
+# Writes cases for the vector test, with what the Rust crates say of them.
+[package]
+name = "oracle"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+alloy-primitives = "=1.5.2"
+ethereum_ssz = "=0.10.4"
+ethereum_ssz_derive = "=0.10.4"
+ssz_types = "=0.14.1"
+tree_hash = "=0.12.1"
+tree_hash_derive = "=0.12.1"

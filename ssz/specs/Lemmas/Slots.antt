@@ -1,0 +1,262 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Reading undoes writing, and what can be read was written. `sound` and `complete` say so for the parts
+-- of any vector, list or container.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ssz.specs.Reading use
+    AreBytes, Fits, Holds, InOrder, IsWellFormed, Slot, Starts, filled, next_start, number, rooms, slots
+from Rattle.ssz.specs.Serialize use
+    Fixed, Part, Variable, fixed_lengths, fixed_parts, little, serialize, variable_parts
+from native.List use
+    drop, drop-drop, drop_left, get_elem?, length, length-append, length-drop, length-take, take, take-add,
+    take-append-drop, take_left
+from RattleGenerated.Prelude use min
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Numbers
+
+pub length-little : (count value : ℕ) → length (little count value) ≡ count
+length-little zero value = refl
+length-little (suc count) value = omega (length-little count (value / 256))
+
+-- From what a proof knows of a byte slice.
+pub each_byte : (l : List ℕ) → ((index item : ℕ) → get_elem? l index ≡ some item → item < 256) → AreBytes l
+each_byte [] each = tt
+each_byte (b ∷ l) each = (each 0 b refl, each_byte l (λ index item at. each (suc index) item at))
+
+pub are_bytes-little : (count value : ℕ) → AreBytes (little count value)
+are_bytes-little zero value = tt
+are_bytes-little (suc count) value = (omega, are_bytes-little count (value / 256))
+
+pub are_bytes-take : (n : ℕ) (bytes : List ℕ) → AreBytes bytes → AreBytes (take n bytes)
+are_bytes-take zero bytes each = tt
+are_bytes-take (suc n) [] each = tt
+are_bytes-take (suc n) (b ∷ bytes) each = (each.0, are_bytes-take n bytes each.1)
+
+pub are_bytes-drop : (n : ℕ) (bytes : List ℕ) → AreBytes bytes → AreBytes (drop n bytes)
+are_bytes-drop zero bytes each = each
+are_bytes-drop (suc n) [] each = tt
+are_bytes-drop (suc n) (b ∷ bytes) each = are_bytes-drop n bytes each.1
+
+pub little-number : (bytes : List ℕ) → AreBytes bytes → little (length bytes) (number bytes) ≡ bytes
+little-number [] each = refl
+little-number (b ∷ bytes) each =
+    let low : (b + 256 * number bytes) % 256 ≡ b = omega each.0 in
+    let high : (b + 256 * number bytes) / 256 ≡ number bytes = omega each.0 in
+      ap (λ x. x ∷ little (length bytes) ((b + 256 * number bytes) / 256)) low
+      ∙ ap (λ x. b ∷ little (length bytes) x) high
+      ∙ ap (λ l. b ∷ l) (little-number bytes each.1)
+
+-- `256 ^ count`, in a form that computes at a literal `count`.
+abbrev pub reach : ℕ → ℕ
+reach zero = 1
+reach (suc count) = 256 * reach count
+
+pub number-little : (count value : ℕ) → value < reach count → number (little count value) ≡ value
+number-little zero value small = omega small
+number-little (suc count) value small =
+    let rest : value / 256 < reach count = omega small in
+    let again : number (little count (value / 256)) ≡ value / 256 = number-little count (value / 256) rest in
+      omega again
+
+pub number-little4 : (value : ℕ) → value < 2 ^ 32 → number (little 4 value) ≡ value
+number-little4 value small = omega
+
+-- ---- What can be read was written
+
+pub order-start : (at : ℕ) (ss : List Slot) (end : ℕ) → InOrder at ss end → at ≤ next_start ss end
+order-start at [] end order = order
+order-start at (Holds _ ∷ ss) end order = order-start at ss end order
+order-start at (Starts s ∷ ss) end order = order.0
+
+pub order-end : (at : ℕ) (ss : List Slot) (end : ℕ) → InOrder at ss end → next_start ss end ≤ end
+order-end at [] end order = omega
+order-end at (Holds _ ∷ ss) end order = order-end at ss end order
+order-end at (Starts s ∷ ss) end order =
+    let a : s ≤ next_start ss end = order-start s ss end order.1 in
+    let b : next_start ss end ≤ end = order-end s ss end order.1 in omega
+
+cut-length : (input : List ℕ) (s n : ℕ) → s ≤ n → n ≤ length input →
+    s + length (take (n - s) (drop s input)) ≡ n
+cut-length input s n low high =
+    let a : length (take (n - s) (drop s input)) ≡ min (n - s) (length (drop s input)) =
+      length-take (n - s) (drop s input) in
+    let b : length (drop s input) ≡ length input - s = length-drop s input in grind (a, b)
+
+front-again : (kinds : List (Option ℕ)) (at : ℕ) (region input : List ℕ) → AreBytes region →
+    rooms kinds ≤ length region → InOrder at (slots kinds region) (length input) →
+    fixed_parts (next_start (slots kinds region) (length input)) (filled (slots kinds region) (length input) input)
+    ≡ take (rooms kinds) region
+front-again [] at region input each fits order = refl
+front-again (some n ∷ ks) at region input each fits order =
+    let rest : rooms ks ≤ length (drop n region) = omega (fits, length-drop n region) in
+      ap (λ l. take n region ++ l) (front-again ks at (drop n region) input (are_bytes-drop n region each) rest order)
+      ∙ sym (take-add n (rooms ks) region)
+front-again (none ∷ ks) at region input each fits order =
+    let rest : rooms ks ≤ length (drop 4 region) = omega (fits, length-drop 4 region) in
+    let s : ℕ = number (take 4 region) in
+    let after : List Slot = slots ks (drop 4 region) in
+    let end : ℕ = length input in
+    let four : length (take 4 region) ≡ 4 = grind (length-take 4 region, fits) in
+    let low : s ≤ next_start after end = order-start s after end order.1 in
+    let high : next_start after end ≤ end = order-end s after end order.1 in
+    let joined : s + length (take (next_start after end - s) (drop s input)) ≡ next_start after end =
+      cut-length input s (next_start after end) low high in
+    let offset : little 4 s ≡ take 4 region =
+      ap (λ k. little k s) (sym four) ∙ little-number (take 4 region) (are_bytes-take 4 region each) in
+      ap (λ l. l ++ fixed_parts (s + length (take (next_start after end - s) (drop s input))) (filled after end input))
+        offset
+      ∙ ap (λ k. take 4 region ++ fixed_parts k (filled after end input)) joined
+      ∙ ap (λ l. take 4 region ++ l)
+          (front-again ks s (drop 4 region) input (are_bytes-drop 4 region each) rest order.1)
+      ∙ sym (take-add 4 (rooms ks) region)
+
+drop-all : (l : List ℕ) → drop (length l) l ≡ []
+drop-all [] = refl
+drop-all (x ∷ l) = drop-all l
+
+bodies-again : (ss : List Slot) (at : ℕ) (input : List ℕ) → InOrder at ss (length input) →
+    variable_parts (filled ss (length input) input) ≡ drop (next_start ss (length input)) input
+bodies-again [] at input order = sym (drop-all input)
+bodies-again (Holds _ ∷ ss) at input order = bodies-again ss at input order
+bodies-again (Starts s ∷ ss) at input order =
+    let end : ℕ = length input in
+    let low : s ≤ next_start ss end = order-start s ss end order.1 in
+    let whole : s + (next_start ss end - s) ≡ next_start ss end = omega low in
+      ap (λ l. take (next_start ss end - s) (drop s input) ++ l) (bodies-again ss s input order.1)
+      ∙ ap (λ k. take (next_start ss end - s) (drop s input) ++ drop k input) (sym whole)
+      ∙ ap (λ l. take (next_start ss end - s) (drop s input) ++ l) (sym (drop-drop (next_start ss end - s) s input))
+      ∙ take-append-drop (next_start ss end - s) (drop s input)
+
+pub filled-fits : (kinds : List (Option ℕ)) (region : List ℕ) (end : ℕ) (input : List ℕ) →
+    rooms kinds ≤ length region → Fits kinds (filled (slots kinds region) end input)
+filled-fits [] region end input fits = tt
+filled-fits (some n ∷ ks) region end input fits =
+    (grind (length-take n region, fits),
+      filled-fits ks (drop n region) end input (omega (fits, length-drop n region)))
+filled-fits (none ∷ ks) region end input fits =
+    filled-fits ks (drop 4 region) end input (omega (fits, length-drop 4 region))
+
+pub fits-length : (kinds : List (Option ℕ)) (ps : List Part) → Fits kinds ps → fixed_lengths ps ≡ rooms kinds
+fits-length [] [] fits = refl
+fits-length [] (p ∷ ps) fits = absurd fits
+fits-length (some n ∷ ks) [] fits = absurd fits
+fits-length (none ∷ ks) [] fits = absurd fits
+fits-length (some n ∷ ks) (Fixed b ∷ ps) fits = omega (fits.0, fits-length ks ps fits.1)
+fits-length (some n ∷ ks) (Variable b ∷ ps) fits = absurd fits
+fits-length (none ∷ ks) (Fixed b ∷ ps) fits = absurd fits
+fits-length (none ∷ ks) (Variable b ∷ ps) fits = omega (fits-length ks ps fits)
+
+pub sound : (kinds : List (Option ℕ)) (input : List ℕ) → AreBytes input → IsWellFormed kinds input →
+    serialize (filled (slots kinds input) (length input) input) ≡ input
+sound kinds input each good =
+    let ss : List Slot = slots kinds input in
+    let ps : List Part = filled ss (length input) input in
+    let size : fixed_lengths ps ≡ next_start ss (length input) =
+      fits-length kinds ps (filled-fits kinds input (length input) input good.0) ∙ sym good.1 in
+      ap (λ k. fixed_parts k ps ++ variable_parts ps) size
+      ∙ ap (λ l. l ++ variable_parts ps) (front-again kinds (rooms kinds) input input each good.0 good.2)
+      ∙ ap (λ l. take (rooms kinds) input ++ l) (bodies-again ss (rooms kinds) input good.2)
+      ∙ ap (λ k. take (rooms kinds) input ++ drop k input) good.1
+      ∙ take-append-drop (rooms kinds) input
+
+-- ---- What was written can be read
+
+-- The slots that writing some parts leaves.
+abbrev pub marks : (at : ℕ) → List Part → List Slot
+marks _ [] = []
+marks at (Fixed b ∷ ps) = Holds b ∷ marks at ps
+marks at (Variable b ∷ ps) = Starts at ∷ marks (at + length b) ps
+
+pub slots-again : (kinds : List (Option ℕ)) (ps : List Part) (at : ℕ) (rest : List ℕ) → Fits kinds ps →
+    at + length (variable_parts ps) < 2 ^ 32 → slots kinds (fixed_parts at ps ++ rest) ≡ marks at ps
+slots-again [] [] at rest fits small = refl
+slots-again [] (p ∷ ps) at rest fits small = absurd fits
+slots-again (some n ∷ ks) [] at rest fits small = absurd fits
+slots-again (none ∷ ks) [] at rest fits small = absurd fits
+slots-again (some n ∷ ks) (Variable b ∷ ps) at rest fits small = absurd fits
+slots-again (none ∷ ks) (Fixed b ∷ ps) at rest fits small = absurd fits
+slots-again (some n ∷ ks) (Fixed b ∷ ps) at rest fits small =
+    let tail : List ℕ = fixed_parts at ps ++ rest in
+    let joined : (b ++ fixed_parts at ps) ++ rest ≡ b ++ tail = append_assoc b (fixed_parts at ps) rest in
+      ap (λ l. Holds (take n l) ∷ slots ks (drop n l)) joined
+      ∙ ap (λ k. Holds (take k (b ++ tail)) ∷ slots ks (drop k (b ++ tail))) (sym fits.0)
+      ∙ ap (λ l. Holds l ∷ slots ks (drop (length b) (b ++ tail))) (take_left b tail)
+      ∙ ap (λ l. Holds b ∷ slots ks l) (drop_left b tail)
+      ∙ ap (λ l. Holds b ∷ l) (slots-again ks ps at rest fits.1 small)
+slots-again (none ∷ ks) (Variable b ∷ ps) at rest fits small =
+    let tail : List ℕ = fixed_parts (at + length b) ps ++ rest in
+    let total : length (b ++ variable_parts ps) ≡ length b + length (variable_parts ps) =
+      length-append b (variable_parts ps) in
+    let here : number (little 4 at) ≡ at = number-little4 at (omega small) in
+      ap (λ k. Starts k ∷ slots ks tail) here
+      ∙ ap (λ l. Starts at ∷ l) (slots-again ks ps (at + length b) rest fits (omega (small, total)))
+
+pub marks-start : (ps : List Part) (at : ℕ) → next_start (marks at ps) (at + length (variable_parts ps)) ≡ at
+marks-start [] at = omega
+marks-start (Fixed b ∷ ps) at = marks-start ps at
+marks-start (Variable b ∷ ps) at = refl
+
+widen : (low high : ℕ) (ss : List Slot) (end : ℕ) → low ≤ high → InOrder high ss end → InOrder low ss end
+widen low high [] end le order = omega
+widen low high (Holds _ ∷ ss) end le order = widen low high ss end le order
+widen low high (Starts s ∷ ss) end le order = (omega (le, order.0), order.1)
+
+pub marks-order : (ps : List Part) (at : ℕ) → InOrder at (marks at ps) (at + length (variable_parts ps))
+marks-order [] at = omega
+marks-order (Fixed b ∷ ps) at = marks-order ps at
+marks-order (Variable b ∷ ps) at =
+    let total : at + length (b ++ variable_parts ps) ≡ at + length b + length (variable_parts ps) =
+      omega (length-append b (variable_parts ps)) in
+      (omega, rw total (widen at (at + length b) (marks (at + length b) ps) (at + length b + length (variable_parts ps))
+        omega (marks-order ps (at + length b))))
+
+pub marks-filled : (ps : List Part) (at : ℕ) (input : List ℕ) → drop at input ≡ variable_parts ps →
+    filled (marks at ps) (at + length (variable_parts ps)) input ≡ ps
+marks-filled [] at input rest = refl
+marks-filled (Fixed b ∷ ps) at input rest = ap (λ l. Fixed b ∷ l) (marks-filled ps at input rest)
+marks-filled (Variable b ∷ ps) at input rest =
+    let after : ℕ = at + length b in
+    let end : ℕ = after + length (variable_parts ps) in
+    let total : at + length (b ++ variable_parts ps) ≡ end = omega (length-append b (variable_parts ps)) in
+    let size : next_start (marks after ps) end - at ≡ length b = omega (marks-start ps after) in
+    let body : take (length b) (drop at input) ≡ b =
+      ap (take (length b)) rest ∙ take_left b (variable_parts ps) in
+    let more : drop after input ≡ variable_parts ps =
+      sym (drop-drop (length b) at input) ∙ ap (drop (length b)) rest ∙ drop_left b (variable_parts ps) in
+      ap (λ e. Variable (take (next_start (marks after ps) e - at) (drop at input)) ∷ filled (marks after ps) e input)
+        total
+      ∙ ap (λ k. Variable (take k (drop at input)) ∷ filled (marks after ps) end input) size
+      ∙ ap (λ l. Variable l ∷ filled (marks after ps) end input) body
+      ∙ ap (λ l. Variable b ∷ l) (marks-filled ps after input more)
+
+pub length-fixed_parts : (ps : List Part) (at : ℕ) → length (fixed_parts at ps) ≡ fixed_lengths ps
+length-fixed_parts [] at = refl
+length-fixed_parts (Fixed b ∷ ps) at = omega (length-append b (fixed_parts at ps), length-fixed_parts ps at)
+length-fixed_parts (Variable b ∷ ps) at = omega (length-fixed_parts ps (at + length b))
+
+-- All checks hold, and the parts come back.
+pub complete : (kinds : List (Option ℕ)) (ps : List Part) (input : List ℕ) → Fits kinds ps →
+    input ≡ serialize ps → length input < 2 ^ 32 →
+    IsWellFormed kinds input × (filled (slots kinds input) (length input) input ≡ ps)
+complete kinds ps input fits is small =
+    let at : ℕ = fixed_lengths ps in
+    let size : length input ≡ at + length (variable_parts ps) =
+      ap length is ∙ length-append (fixed_parts at ps) (variable_parts ps)
+      ∙ ap (λ k. k + length (variable_parts ps)) (length-fixed_parts ps at) in
+    let found : slots kinds input ≡ marks at ps =
+      ap (slots kinds) is ∙ slots-again kinds ps at (variable_parts ps) fits (omega (size, small)) in
+    let same : at ≡ rooms kinds = fits-length kinds ps fits in
+    let tail : drop at input ≡ variable_parts ps =
+      ap (drop at) is ∙ ap (λ k. drop k (serialize ps)) (sym (length-fixed_parts ps at))
+      ∙ drop_left (fixed_parts at ps) (variable_parts ps) in
+      ((omega (size, same),
+          ap (λ ss. next_start ss (length input)) found ∙ ap (next_start (marks at ps)) size ∙ marks-start ps at
+          ∙ same,
+          rw (sym same, found, size) (marks-order ps at)),
+        ap (λ ss. filled ss (length input) input) found ∙ ap (λ e. filled (marks at ps) e input) size
+        ∙ marks-filled ps at input tail)

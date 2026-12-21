@@ -1,0 +1,17 @@
+// Copyright 2026 The ethereum_ssz-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The root that Bazel builds from. All functions here end, and none of them panics. It isn't in the Rust
+// dialect, so that Rattle also shows that nothing here does any IO.
+
+#![total]
+#![targets("x86_64-linux")]
+
+mod compress;
+mod laws;
+mod nodes;
+mod words;
+
+pub use compress::Sha256;
+pub use laws::{Compression, Digests, Hashing, Side, Word};
+pub use nodes::{sha256_level, sha256_pair, sha256_pairs};

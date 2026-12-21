@@ -1,0 +1,571 @@
+// Copyright 2026 The ethereum_ssz-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The contracts. A `.rs` file can't hold one, but a trait's clauses bind every impl, also one in a `.rs`
+// file. So the traits are declared here for the builds with proofs, and once more without clauses in
+// `cargo/laws.rs` for Cargo. The code is in the `.rs` files, and both builds read it.
+
+use crate::bits::{BitList, BitVector};
+use crate::bounded::{FixedVector, VariableList};
+use crate::containers::{SszDecoder, SszDecoderBuilder, SszEncoder};
+use crate::fault::Fault;
+use crate::merkle::Root;
+use crate::offsets::Offsets;
+
+ghost { from native.List use drop, get_elem?, take };
+ghost { from std.List use map, reverse };
+
+/// What the encoding of a type means. An impl may leave out all of it, and then nothing is claimed: neither
+/// for the type, nor for a list of it.
+pub trait Meaning {
+    /// Whether the rest is given.
+    ghost known: { Bool } = { false };
+    /// How many bytes each value has, if the type is of fixed size.
+    ghost size: { Option ℕ } = { None };
+    /// Which values the type has.
+    ghost valid: { Self → Type 0 } = { λ _. ⊤ };
+    /// `serialize(value)`.
+    ghost serial: { Self → List ℕ } = { λ _. [] };
+}
+
+impl Meaning for u8 {
+    ghost known = { true };
+    ghost size = { Some 1 };
+    ghost valid = { λ value. value < 2 ^ 8 };
+    ghost serial = { λ value. specs.little 1 value };
+}
+
+impl Meaning for u16 {
+    ghost known = { true };
+    ghost size = { Some 2 };
+    ghost valid = { λ value. value < 2 ^ 16 };
+    ghost serial = { λ value. specs.little 2 value };
+}
+
+impl Meaning for u32 {
+    ghost known = { true };
+    ghost size = { Some 4 };
+    ghost valid = { λ value. value < 2 ^ 32 };
+    ghost serial = { λ value. specs.little 4 value };
+}
+
+impl Meaning for u64 {
+    ghost known = { true };
+    ghost size = { Some 8 };
+    ghost valid = { λ value. value < 2 ^ 64 };
+    ghost serial = { λ value. specs.little 8 value };
+}
+
+impl Meaning for u128 {
+    ghost known = { true };
+    ghost size = { Some 16 };
+    ghost valid = { λ value. value < 2 ^ 128 };
+    ghost serial = { λ value. specs.little 16 value };
+}
+
+impl Meaning for bool {
+    ghost known = { true };
+    ghost size = { Some 1 };
+    ghost serial = { λ value. specs.boolean value };
+}
+
+/// `Vector[byte, N]`, and also `uint256` as 32 bytes with the lowest first.
+impl<const N: usize> Meaning for [u8; N] {
+    ghost known = { true };
+    ghost size = { Some N };
+    ghost valid = { λ value. length value ≡ N };
+    ghost serial = { λ value. value };
+}
+
+/// `List[T, N]` with no limit that this type would know. SSZ has no types of size 0, so nothing is said
+/// about a list of those.
+impl<T: Meaning> Meaning for Vec<T> {
+    ghost known = { T-Meaning.known && specs.is_positive T-Meaning.size };
+    ghost valid = { λ values. specs.Each T-Meaning.valid values };
+    ghost serial = { λ values. specs.serialize_all T-Meaning.size T-Meaning.serial values };
+}
+
+impl<T: Meaning, const N: usize> Meaning for VariableList<T, N> {
+    ghost known = { T-Meaning.known && specs.is_positive T-Meaning.size };
+    ghost valid = { λ list. specs.Each T-Meaning.valid list.items × (length list.items ≤ N) };
+    ghost serial = { λ list. specs.serialize_all T-Meaning.size T-Meaning.serial list.items };
+}
+
+impl<T: Meaning, const N: usize> Meaning for FixedVector<T, N> {
+    ghost known = { T-Meaning.known && specs.is_positive T-Meaning.size && ltb 0 N };
+    ghost size = { specs.times N T-Meaning.size };
+    ghost valid = { λ vector. specs.Each T-Meaning.valid vector.items × (length vector.items ≡ N) };
+    ghost serial = { λ vector. specs.serialize_all T-Meaning.size T-Meaning.serial vector.items };
+}
+
+/// A bit vector is the number that its bits are, the first one lowest.
+impl<const N: usize> Meaning for BitVector<N> {
+    ghost known = { ltb 0 N };
+    ghost size = { Some ((N + 7) / 8) };
+    ghost valid = { λ vector. specs.IsRow N vector.bytes };
+    ghost serial = { λ vector. specs.bitvector N (specs.number vector.bytes) };
+}
+
+/// The same for a bit list, which has a delimiter after its bits.
+impl<const N: usize> Meaning for BitList<N> {
+    ghost known = { true };
+    ghost valid = { λ list. specs.IsRow list.count list.bytes × (list.count ≤ N) };
+    ghost serial = { λ list. specs.bitlist list.count (specs.number list.bytes) };
+}
+
+/// What the root of a type's values is. As with `Meaning`, an impl may leave this out, and then nothing is claimed.
+pub trait Rooted: Meaning {
+    /// Whether this is one of SSZ's basic types, which a list packs into chunks.
+    ghost basic: { Bool } = { false };
+    /// Which node is `hash_tree_root(value)`.
+    ghost has_root: { Self → List ℕ → Type 0 } = { λ _ _. ⊤ };
+}
+
+impl Rooted for u8 {
+    ghost basic = { true };
+    ghost has_root = { λ value root. specs.IsBytesRoot 1 (specs.little 1 value) root };
+}
+
+impl Rooted for u16 {
+    ghost basic = { true };
+    ghost has_root = { λ value root. specs.IsBytesRoot 1 (specs.little 2 value) root };
+}
+
+impl Rooted for u32 {
+    ghost basic = { true };
+    ghost has_root = { λ value root. specs.IsBytesRoot 1 (specs.little 4 value) root };
+}
+
+impl Rooted for u64 {
+    ghost basic = { true };
+    ghost has_root = { λ value root. specs.IsBytesRoot 1 (specs.little 8 value) root };
+}
+
+impl Rooted for u128 {
+    ghost basic = { true };
+    ghost has_root = { λ value root. specs.IsBytesRoot 1 (specs.little 16 value) root };
+}
+
+impl Rooted for bool {
+    ghost basic = { true };
+    ghost has_root = { λ value root. specs.IsBytesRoot 1 (specs.boolean value) root };
+}
+
+impl<const N: usize> Rooted for [u8; N] {
+    ghost has_root = { λ value root. specs.IsBytesRoot ((N + 31) / 32) value root };
+}
+
+impl<const N: usize> Rooted for BitVector<N> {
+    ghost has_root = { λ vector root. specs.IsBytesRoot ((N + 255) / 256) (specs.bitvector N (specs.number vector.bytes)) root };
+}
+
+impl<const N: usize> Rooted for BitList<N> {
+    ghost has_root = {
+        λ list root.
+            (body : List ℕ)
+                × specs.IsBytesRoot ((N + 255) / 256) (specs.bitvector list.count (specs.number list.bytes)) body
+                × (root ≡ specs.mix_in_length body list.count)
+    };
+}
+
+impl<T: Rooted, const N: usize> Rooted for VariableList<T, N> {
+    ghost has_root = {
+        λ list root.
+            (body : List ℕ)
+                × specs.IsItemsRoot T-Rooted.basic T-Meaning.size T-Meaning.serial T-Rooted.has_root N list.items body
+                × (root ≡ specs.mix_in_length body (length list.items))
+    };
+}
+
+impl<T: Rooted, const N: usize> Rooted for FixedVector<T, N> {
+    ghost has_root = {
+        λ vector root.
+            specs.IsItemsRoot T-Rooted.basic T-Meaning.size T-Meaning.serial T-Rooted.has_root N vector.items root
+    };
+}
+
+/// Writes values. The names are those of the Rust crate `ethereum_ssz`.
+pub trait Encode: Meaning {
+    /// Whether all values of this type have the same size.
+    fn is_ssz_fixed_len() -> bool
+        ensures { Self-Meaning.known ≡ true → result ≡ specs.is_some Self-Meaning.size };
+
+    /// The size of a value of fixed size. Else the size of an offset, which is 4.
+    fn ssz_fixed_len() -> usize
+        ensures value { Self-Meaning.known ≡ true → result ≡ min (specs.room Self-Meaning.size) (2 ^ 64 - 1) }
+        ensures sized {
+            Self-Meaning.known ≡ true → (value : Self) (count : ℕ) → Self-Meaning.valid value →
+            Self-Meaning.size ≡ Some count → length (Self-Meaning.serial value) ≡ count
+        };
+
+    /// How many bytes `ssz_append` adds.
+    fn ssz_bytes_len(&self) -> usize
+        ensures {
+            Self-Meaning.known ≡ true → Self-Meaning.valid self.now → length (Self-Meaning.serial self.now) < 2 ^ 32 →
+            result ≡ length (Self-Meaning.serial self.now)
+        };
+
+    /// Adds the encoding to `buf`. SSZ allows less than 2^32 bytes, since an offset has 32 bits.
+    fn ssz_append(&self, buf: &mut Vec<u8>)
+        ensures {
+            Self-Meaning.known ≡ true → Self-Meaning.valid self.now → length (Self-Meaning.serial self.now) < 2 ^ 32 →
+            buf.new ≡ buf.old ++ Self-Meaning.serial self.now
+        };
+
+    /// The encoding by itself.
+    fn as_ssz_bytes(&self) -> Vec<u8>
+        ensures {
+            Self-Meaning.known ≡ true → Self-Meaning.valid self.now → length (Self-Meaning.serial self.now) < 2 ^ 32 →
+            result ≡ Self-Meaning.serial self.now
+        }
+    {
+        let mut buf = Vec::with_capacity(self.ssz_bytes_len());
+        self.ssz_append(&mut buf);
+        buf
+    }
+}
+
+/// Reads values.
+pub trait Decode: Meaning {
+    /// As in `Encode`.
+    fn is_ssz_fixed_len() -> bool
+        ensures { Self-Meaning.known ≡ true → result ≡ specs.is_some Self-Meaning.size };
+
+    /// As in `Encode`.
+    fn ssz_fixed_len() -> usize
+        ensures value { Self-Meaning.known ≡ true → result ≡ min (specs.room Self-Meaning.size) (2 ^ 64 - 1) }
+        ensures sized {
+            Self-Meaning.known ≡ true → (value : Self) (count : ℕ) → Self-Meaning.valid value →
+            Self-Meaning.size ≡ Some count → length (Self-Meaning.serial value) ≡ count
+        };
+
+    /// Reads one value from all of `bytes`.
+    fn from_ssz_bytes(bytes: &[u8]) -> Result<Self, Fault>
+        ensures only_encodings {
+            Self-Meaning.known ≡ true → (value : Self) → result ≡ Ok value →
+            Self-Meaning.valid value × (bytes.now ≡ Self-Meaning.serial value)
+        }
+        ensures every_encoding {
+            Self-Meaning.known ≡ true → (value : Self) → Self-Meaning.valid value →
+            bytes.now ≡ Self-Meaning.serial value → length bytes.now < 2 ^ 32 → result ≡ Ok value
+        };
+}
+
+/// Reading and writing offsets, in `offsets.rs`.
+pub trait OffsetLaws {
+    /// An offset's four bytes. Of a larger number, these are the lowest 32 bits.
+    fn encode_length(len: usize) -> [u8; 4]
+        ensures { result ≡ specs.little 4 len };
+
+    /// The offset that the input starts with, and the rest.
+    fn split_offset(bytes: &[u8]) -> Result<(usize, &[u8]), Fault>
+        ensures {
+            specs.Answers (4 ≤ length bytes.now)
+                (λ it. (it.0 ≡ specs.number (take 4 bytes.now)) × (it.1.now ≡ drop 4 bytes.now)) result
+        };
+
+    /// The offsets of `count` elements of variable size. It refuses offsets that are out of order or point
+    /// outside of the bodies, and accepts all others.
+    fn vector_offsets(bytes: &[u8], count: usize) -> Result<Offsets<'_>, Fault>
+        ensures {
+            specs.Answers (specs.HasTable count bytes.now)
+                (λ it. (it.bytes.now ≡ bytes.now) × (it.starts ≡ specs.table count bytes.now)) result
+        };
+
+    /// The same for a list, whose first offset says how many elements there are.
+    fn list_offsets(bytes: &[u8], limit: Option<u64>) -> Result<Offsets<'_>, Fault>
+        ensures {
+            let count = specs.number (take 4 bytes.now) / 4 in
+            specs.Answers
+                ((specs.number (take 4 bytes.now) ≡ 4 * count) × (1 ≤ count) × specs.Within count limit
+                    × specs.HasTable count bytes.now)
+                (λ it. (it.bytes.now ≡ bytes.now) × (it.starts ≡ specs.table count bytes.now)) result
+        };
+}
+
+/// What a table of offsets holds.
+pub trait Table {
+    ghost input: { Self → List ℕ };
+    ghost starts: { Self → List ℕ };
+}
+
+impl<'a> Table for Offsets<'a> {
+    ghost input = { λ offsets. offsets.bytes.now };
+    ghost starts = { λ offsets. offsets.starts };
+}
+
+/// Checking a table of offsets, and using it, in `offsets.rs`.
+pub trait TableLaws<'a>: Table {
+    /// Whether the bodies follow each other from `fixed` on, up to the end of the input.
+    fn check(&self, fixed: usize) -> Result<(), Fault>
+        ensures { specs.Answers (specs.IsTable fixed (Self-Table.starts self.now) (length (Self-Table.input self.now))) (λ _. ⊤) result };
+
+    /// A body. After `check`, each one is there.
+    fn body(&self, i: usize) -> Result<&'a [u8], Fault>
+        ensures {
+            (fixed : ℕ) → specs.IsTable fixed (Self-Table.starts self.now) (length (Self-Table.input self.now)) →
+            specs.Answers (i < length (Self-Table.starts self.now))
+                (λ it. get_elem? (specs.bodies (Self-Table.starts self.now) (Self-Table.input self.now)) i ≡ Some it.now) result
+        };
+}
+
+/// What a container that is being written consists of.
+pub trait Fields {
+    /// The buffer, as it is and as it will be.
+    ghost front: { Self → List ℕ };
+    ghost whole: { Self → List ℕ };
+    /// The parts of variable size, which wait for the end.
+    ghost waiting: { Self → List ℕ };
+    /// How long the front is going to be.
+    ghost offset: { Self → ℕ };
+}
+
+impl<'a> Fields for SszEncoder<'a> {
+    ghost front = { λ encoder. encoder.buf.old };
+    ghost whole = { λ encoder. encoder.buf.new };
+    ghost waiting = { λ encoder. encoder.waiting };
+    ghost offset = { λ encoder. encoder.offset };
+}
+
+/// Writes a container field by field, in `containers.rs`.
+pub trait WriteFields<'a>: Fields {
+    /// Starts a container whose fields take `num_fixed_bytes`, with 4 for each one of variable size.
+    fn container(buf: &'a mut Vec<u8>, num_fixed_bytes: usize) -> Self
+        ensures {
+            (Self-Fields.front result ≡ buf.old) × (Self-Fields.whole result ≡ buf.new)
+                × (Self-Fields.waiting result ≡ []) × (Self-Fields.offset result ≡ num_fixed_bytes)
+        };
+
+    /// Adds what waits for the end.
+    fn finalize(self)
+        ensures { Self-Fields.whole self ≡ Self-Fields.front self ++ Self-Fields.waiting self };
+}
+
+/// Adds a field of type `T`. Each such type has a trait of its own, since that is how a contract can speak of
+/// `T`'s values.
+pub trait AddField<T: Encode>: Fields {
+    /// Adds the next field.
+    fn append(&mut self, item: &T)
+        ensures {
+            T-Meaning.known ≡ true → T-Meaning.valid item.now →
+            length (T-Meaning.serial item.now) < 2 ^ 32 →
+            Self-Fields.offset self.old + length (Self-Fields.waiting self.old) < 2 ^ 32 →
+            (Self-Fields.whole self.new ≡ Self-Fields.whole self.old)
+                × (Self-Fields.offset self.new ≡ Self-Fields.offset self.old)
+                × specs.Adds T-Meaning.size (T-Meaning.serial item.now) (Self-Fields.offset self.old)
+                    (Self-Fields.front self.old) (Self-Fields.waiting self.old)
+                    (Self-Fields.front self.new) (Self-Fields.waiting self.new)
+        };
+}
+
+/// The types of the fields of a container that is to be read.
+pub trait Kinds {
+    ghost input: { Self → List ℕ };
+    ghost kinds: { Self → List (Option ℕ) };
+}
+
+impl<'a> Kinds for SszDecoderBuilder<'a> {
+    ghost input = { λ builder. builder.bytes.now };
+    ghost kinds = { λ builder. builder.sizes };
+}
+
+/// The fields that are still to be read.
+pub trait Left {
+    ghost left: { Self → List (List ℕ) };
+}
+
+impl<'a> Left for SszDecoder<'a> {
+    ghost left = { λ decoder. reverse (map (λ item. item.now) decoder.items) };
+}
+
+/// Finds the fields of a container, in `containers.rs`.
+pub trait FindFields<'a>: Kinds {
+    fn new(bytes: &'a [u8]) -> Self
+        ensures { (Self-Kinds.input result ≡ bytes.now) × (Self-Kinds.kinds result ≡ []) };
+
+    /// Checks all offsets, and cuts the input into its fields. It refuses just those inputs that aren't well
+    /// formed.
+    fn build(self) -> Result<SszDecoder<'a>, Fault>
+        ensures {
+            let input = Self-Kinds.input self in
+            let kinds = Self-Kinds.kinds self in
+            specs.Answers (specs.IsWellFormed kinds input)
+                (λ it. reverse (map (λ item. item.now) it.items)
+                    ≡ specs.contents (specs.filled (specs.slots kinds input) (length input) input)) result
+        };
+}
+
+/// Names the type of a field that is to be found.
+pub trait AddKind<T: Decode>: Kinds {
+    /// The next field has type `T`.
+    fn add_kind(&mut self)
+        ensures input { Self-Kinds.input self.new ≡ Self-Kinds.input self.old }
+        ensures kinds {
+            T-Meaning.known ≡ true →
+            Self-Kinds.kinds self.new ≡ Self-Kinds.kinds self.old ++ [ specs.capped T-Meaning.size ]
+        };
+}
+
+/// Reads the next field, in `containers.rs`.
+pub trait NextField<T: Decode>: Left {
+    fn next_field(&mut self) -> Result<T, Fault>
+        ensures rest {
+            (bytes : List ℕ) (rest : List (List ℕ)) → Self-Left.left self.old ≡ bytes ∷ rest →
+            Self-Left.left self.new ≡ rest
+        }
+        ensures only_encodings {
+            T-Meaning.known ≡ true → (bytes : List ℕ) (rest : List (List ℕ)) →
+            Self-Left.left self.old ≡ bytes ∷ rest → (value : T) → result ≡ Ok value →
+            T-Meaning.valid value × (bytes ≡ T-Meaning.serial value)
+        }
+        ensures every_encoding {
+            T-Meaning.known ≡ true → (bytes : List ℕ) (rest : List (List ℕ)) →
+            Self-Left.left self.old ≡ bytes ∷ rest → (value : T) → T-Meaning.valid value →
+            bytes ≡ T-Meaning.serial value → length bytes < 2 ^ 32 → result ≡ Ok value
+        };
+}
+
+/// Packed bits, in `bits.rs`.
+pub trait BitLaws {
+    /// Whether these are the bytes of a bit vector: as many as `count` bits need, and zeros after the last bit.
+    fn check_vector(bytes: &[u8], count: u64) -> Result<(), Fault>
+        ensures {
+            specs.Answers ((length bytes.now ≡ (count + 7) / 8) × (specs.number bytes.now < 2 ^ count)) (λ _. ⊤) result
+        };
+
+    /// Writes a bit list, given its bits, eight to a byte.
+    fn write_list(row: &[u8], count: usize, out: &mut Vec<u8>)
+        ensures {
+            specs.IsRow count row.now → out.new ≡ out.old ++ specs.bitlist count (specs.number row.now)
+        };
+
+    /// Reads a bit list, and gives its bits, eight to a byte, and their number.
+    fn read_list(bytes: &[u8], limit: Option<u64>) -> Result<(Vec<u8>, usize), Fault>
+        ensures only_encodings {
+            (it : _) → result ≡ Ok it →
+                specs.IsRow it.1 it.0 × specs.Within it.1 limit × (bytes.now ≡ specs.bitlist it.1 (specs.number it.0))
+        }
+        ensures every_encoding {
+            (row : List ℕ) (count : ℕ) → specs.IsRow count row → specs.Within count limit →
+                bytes.now ≡ specs.bitlist count (specs.number row) → length bytes.now < 2 ^ 32 →
+                result ≡ Ok (row, count)
+        };
+}
+
+/// Hash trees, in `merkle.rs`.
+pub trait MerkleLaws {
+    /// The root of a tree of zeros.
+    fn zero_root(depth: usize) -> Root
+        ensures { depth ≤ 64 → result ≡ specs.zeros depth };
+
+    /// The depth of the least tree that has room for `n` leaves.
+    fn depth_for(n: u64) -> usize
+        ensures { specs.IsDepth result n };
+
+    /// Puts a tree of height `from` into the left corner of one of height `to`.
+    fn pad(root: Root, from: usize, to: usize) -> Root
+        ensures { to ≤ 64 → result ≡ specs.lifted root from (to - from) };
+
+    /// The root of a tree of the given depth, whose first leaves are `chunks` and the rest of it zero.
+    fn root_at_depth(chunks: &[Root], depth: usize) -> Root
+        ensures { depth ≤ 64 → length chunks.now ≤ 2 ^ depth → result ≡ specs.merkleize depth chunks.now };
+
+    /// `merkleize(chunks, limit)`.
+    fn merkleize(chunks: &[Root], limit: u64) -> Root
+        ensures { length chunks.now ≤ limit → specs.IsRoot limit chunks.now result };
+
+    /// `merkleize(pack(bytes), limit)`.
+    fn bytes_root(bytes: &[u8], limit: u64) -> Root
+        ensures { (length bytes.now + 31) / 32 ≤ limit → specs.IsBytesRoot limit bytes.now result };
+
+    /// `uint256(n)` as bytes.
+    fn number_chunk(n: u64) -> Root
+        ensures { result ≡ specs.little 32 n };
+
+    /// `mix_in_length(root, length)`.
+    fn mix_in_length(root: &Root, length: u64) -> Root
+        ensures { result ≡ specs.mix_in_length root.now length };
+
+    /// `pack` of bytes.
+    fn chunks_of(bytes: &[u8]) -> Vec<Root>
+        ensures { specs.IsPacked bytes.now result };
+}
+
+/// Merkle proofs, in `proof.rs`.
+pub trait BranchLaws {
+    /// Whether two nodes are the same.
+    fn same(one: &Root, other: &Root) -> bool
+        ensures sound { result ≡ true → one.now ≡ other.now }
+        ensures complete { one.now ≡ other.now → result ≡ true };
+
+    /// `floorlog2(index)`. Of 0, this is 0.
+    fn depth_of(index: u128) -> usize
+        ensures { 1 ≤ index → (2 ^ result ≤ index) × (index < 2 ^ (result + 1)) };
+
+    /// The root that a branch leads to. Bit `i` of the index says on which side the node is at height `i`.
+    fn climb(leaf: &Root, branch: &[Root], index: u128) -> Root
+        ensures { result ≡ specs.climb leaf.now branch.now index };
+
+    /// `calculate_merkle_root(leaf, branch, index)`. It gives nothing exactly if the branch has another length
+    /// than the index asks for.
+    fn root_from_branch(leaf: &Root, branch: &[Root], index: u128) -> Option<Root>
+        ensures {
+            specs.Gives ((2 ^ length branch.now ≤ index) × (index < 2 ^ (length branch.now + 1)))
+                (λ root. root ≡ specs.climb leaf.now branch.now index) result
+        };
+
+    /// `is_valid_merkle_branch(leaf, branch, depth, position, root)`, for a branch of `depth` nodes.
+    fn is_valid_branch(leaf: &Root, branch: &[Root], depth: usize, position: u64, root: &Root) -> bool
+        ensures sound {
+            result ≡ true → (length branch.now ≡ depth) × (specs.climb leaf.now branch.now position ≡ root.now)
+        }
+        ensures complete {
+            length branch.now ≡ depth → specs.climb leaf.now branch.now position ≡ root.now → result ≡ true
+        };
+
+    /// The root of the `i`th subtree of the given depth.
+    fn subtree(leaves: &[Root], i: usize, depth: usize) -> Root
+        ensures { depth ≤ 63 → result ≡ specs.node depth i leaves.now };
+
+    /// The siblings on the way up from one leaf of a tree of the given depth.
+    fn branch_of(leaves: &[Root], depth: usize, position: usize) -> Vec<Root>
+        ensures {
+            depth ≤ 64 → length leaves.now ≤ 2 ^ depth → position < 2 ^ depth →
+                (length result ≡ depth)
+                    × (specs.climb (specs.chunk_at leaves.now position) result position
+                        ≡ specs.merkleize depth leaves.now)
+        };
+}
+
+/// Gives the root of a value. The names are those of the Rust crate `tree_hash`.
+pub trait TreeHash: Encode + Rooted {
+    /// Whether a list packs these values into chunks. If not, it takes the root of each.
+    fn is_basic() -> bool
+        ensures { result ≡ Self-Rooted.basic };
+
+    /// How many values a chunk holds. Only a basic type needs this, and for others it is 1.
+    fn tree_hash_packing_factor() -> usize
+        ensures fill { Self-Meaning.known ≡ true → Self-Rooted.basic ≡ true → specs.Fill Self-Meaning.size result }
+        ensures sized {
+            Self-Meaning.known ≡ true → Self-Rooted.basic ≡ true → (value : Self) → Self-Meaning.valid value →
+            length (Self-Meaning.serial value) ≡ specs.room Self-Meaning.size
+        };
+
+    /// `hash_tree_root(value)`.
+    fn tree_hash_root(&self) -> Root
+        ensures {
+            Self-Meaning.known ≡ true → Self-Meaning.valid self.now → length (Self-Meaning.serial self.now) < 2 ^ 32 →
+            Self-Rooted.has_root self.now result
+        };
+}
+
+/// The root of some values of one type, in `roots.rs`.
+pub trait ItemLaws<T: TreeHash> {
+    /// The root of a vector of `count` elements, or that of a list for up to so many before its length is mixed in.
+    fn items_root(items: &Vec<T>, count: usize) -> Root
+        ensures {
+            T-Meaning.known && specs.is_positive T-Meaning.size ≡ true → specs.Each T-Meaning.valid items.now →
+            length items.now ≤ count → length (specs.serialize_all T-Meaning.size T-Meaning.serial items.now) < 2 ^ 32 →
+            specs.IsItemsRoot T-Rooted.basic T-Meaning.size T-Meaning.serial T-Rooted.has_root count items.now result
+        };
+}

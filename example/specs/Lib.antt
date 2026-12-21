@@ -1,0 +1,22 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the container `Signed` means, by the standard.
+
+from Prim.Native.Nat use ℕ
+from Rattle.ssz.specs use Fixed, IsBytesRoot, IsRoot, Part, Variable, little
+from RattleGenerated.Prelude use List, None, Option, Some, [], ◌∷◌
+
+-- The sizes of its fields. The message has none of its own.
+abbrev pub kinds : List (Option ℕ)
+kinds = [ Some 8, None, Some 96 ]
+
+-- A field's serialization is of fixed or of variable size.
+abbrev pub parts : (slot : ℕ) (message signature : List ℕ) → List Part
+parts slot message signature = [ Fixed (little 8 slot), Variable message, Fixed signature ]
+
+-- `merkleize([hash_tree_root(element) for element in value])`, for the three fields.
+abbrev pub HasRoot : (slot : ℕ) (IsMessageRoot : List ℕ → Type 0) (signature root : List ℕ) → Type 0
+HasRoot slot IsMessageRoot signature root =
+    (one two three : List ℕ) × IsBytesRoot 1 (little 8 slot) one × IsMessageRoot two × IsBytesRoot 3 signature three
+      × IsRoot 3 [ one, two, three ] root

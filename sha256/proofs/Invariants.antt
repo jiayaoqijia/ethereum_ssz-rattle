@@ -1,0 +1,110 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What holds in the loops.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sha256.crate.given use
+    compress-impl-Compression-W-for-Sha256-compress-given, compress-impl-Compression-W-for-Sha256-schedule-given,
+    nodes-impl-Digests-for-Sha256-digest-given, nodes-impl-Digests-for-Sha256-load-given,
+    nodes-impl-Digests-for-Sha256-spread-given, nodes-impl-Digests-for-Sha256-unload-given,
+    nodes-impl-Hashing-for-Sha256-level-given, nodes-impl-Hashing-for-Sha256-pair-given,
+    nodes-impl-Hashing-for-Sha256-pairs-given
+from Rattle.sha256.crate.proofs.Rows use Eight, KeyedTo
+from Rattle.sha256.specs use bytes_of, keyed, parents, rounds, row, schedule, word_at
+from RattleGenerated.Prelude use List, [], length, take, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+
+abbrev pub compress-impl-Compression-W-for-Sha256-schedule {𝓁} : (g : _) → compress-impl-Compression-W-for-Sha256-schedule-given {𝓁, _} g
+compress-impl-Compression-W-for-Sha256-schedule g = record {
+  loop-i = λ now.
+    (now.i ≤ 16)
+      × ((k : ℕ) → k < g.W-Side.lanes → (m : List ℕ) → row g.W-Side.at k now.args.words.now ≡ schedule 16 m →
+        take now.i (row g.W-Side.at k now.w) ≡ schedule now.i m);
+  loop-i-measure = λ now. 16 - now.i;
+  loop-i-2 = λ now.
+    (16 ≤ now.i) × (now.i ≤ 64)
+      × ((k : ℕ) → k < g.W-Side.lanes → (m : List ℕ) → row g.W-Side.at k now.args.words.now ≡ schedule 16 m →
+        take now.i (row g.W-Side.at k now.w) ≡ schedule now.i m);
+  loop-i-2-measure = λ now. 64 - now.i;
+  loop-i-3 = λ now.
+    (now.i ≤ 64)
+      × ((k : ℕ) → k < g.W-Side.lanes → (m : List ℕ) → row g.W-Side.at k now.args.words.now ≡ schedule 16 m →
+        KeyedTo now.i m (row g.W-Side.at k now.w));
+  loop-i-3-measure = λ now. 64 - now.i;
+}
+
+abbrev pub compress-impl-Compression-W-for-Sha256-compress {𝓁} : (g : _) → compress-impl-Compression-W-for-Sha256-compress-given {𝓁, _} g
+compress-impl-Compression-W-for-Sha256-compress g = record {
+  loop-i = λ now.
+    (now.i % 8 ≡ 0) × (now.i ≤ 64)
+      × ((k : ℕ) → k < g.W-Side.lanes → (m : List ℕ) → row g.W-Side.at k now.args.w.now ≡ keyed m →
+        Eight g.W-Side.at k now.a now.b now.c now.d now.e now.f now.g now.h
+          ≡ rounds now.i (schedule 64 m) (row g.W-Side.at k now.args.state.old));
+  loop-i-measure = λ now. 64 - now.i;
+}
+
+abbrev pub nodes-impl-Digests-for-Sha256-digest {𝓁} : nodes-impl-Digests-for-Sha256-digest-given {𝓁, _}
+nodes-impl-Digests-for-Sha256-digest = record {
+  loop-i = λ now. (now.i ≤ 8) × (take (4 * now.i) now.out ≡ bytes_of (take now.i now.args.state.now));
+  loop-i-measure = λ now. 8 - now.i;
+}
+
+abbrev pub nodes-impl-Digests-for-Sha256-load {𝓁} : nodes-impl-Digests-for-Sha256-load-given {𝓁, _}
+nodes-impl-Digests-for-Sha256-load = record {
+  loop-pair = λ now.
+    (k : ℕ) → k < now.pair →
+      get_or now.words k 0
+        ≡ word_at (get_or now.args.nodes.now (2 * k) [] ++ get_or now.args.nodes.now (2 * k + 1) []) now.args.i;
+  loop-pair-measure = λ now. 8 - now.pair;
+}
+
+abbrev pub nodes-impl-Digests-for-Sha256-spread {𝓁} : (g : _) → nodes-impl-Digests-for-Sha256-spread-given {𝓁, _} g
+nodes-impl-Digests-for-Sha256-spread g = record {
+  loop-i = λ now.
+    (now.i ≤ g.N)
+      × ((k : ℕ) → k < 8 → take now.i (row (λ words k. get_or words k 0) k now.out) ≡ take now.i now.args.words.now);
+  loop-i-measure = λ now. g.N - now.i;
+}
+
+abbrev pub nodes-impl-Digests-for-Sha256-unload {𝓁} : nodes-impl-Digests-for-Sha256-unload-given {𝓁, _}
+nodes-impl-Digests-for-Sha256-unload = record {
+  loop-i = λ now. (now.i ≤ 8) × (take now.i now.words ≡ take now.i now.args.state.now);
+  loop-i-measure = λ now. 8 - now.i;
+  loop-k = λ now.
+    (j : ℕ) → j < now.k →
+      get_or now.out j [] ≡ bytes_of (row (λ words k. get_or words k 0) j now.args.state.now);
+  loop-k-measure = λ now. 8 - now.k;
+}
+
+abbrev pub nodes-impl-Hashing-for-Sha256-pair {𝓁} : nodes-impl-Hashing-for-Sha256-pair-given {𝓁, _}
+nodes-impl-Hashing-for-Sha256-pair = record {
+  loop-i = λ now.
+    (j : ℕ) → j < now.i →
+      (get_or now.words j 0 ≡ word_at now.args.left.now j)
+        × (get_or now.words (8 + j) 0 ≡ word_at now.args.right.now j);
+  loop-i-measure = λ now. 8 - now.i;
+}
+
+abbrev pub nodes-impl-Hashing-for-Sha256-pairs {𝓁} : nodes-impl-Hashing-for-Sha256-pairs-given {𝓁, _}
+nodes-impl-Hashing-for-Sha256-pairs = record {
+  loop-i = λ now.
+    (k : ℕ) → k < 8 → (j : ℕ) → j < now.i →
+      get_or (row (λ words k. get_or words k 0) k now.words) j 0
+        ≡ word_at (get_or now.args.nodes.now (2 * k) [] ++ get_or now.args.nodes.now (2 * k + 1) []) j;
+  loop-i-measure = λ now. 16 - now.i;
+}
+
+abbrev pub nodes-impl-Hashing-for-Sha256-level {𝓁} : nodes-impl-Hashing-for-Sha256-level-given {𝓁, _}
+nodes-impl-Hashing-for-Sha256-level = record {
+  loop-rest = λ now.
+    now.above.old ++ parents now.rest.now now.args.spare.now
+      ≡ now.args.above.old ++ parents now.args.below.now now.args.spare.now;
+  loop-rest-measure = λ now. length now.rest;
+  loop-rest-2 = λ now.
+    now.above.old ++ parents now.rest.now now.args.spare.now
+      ≡ now.args.above.old ++ parents now.args.below.now now.args.spare.now;
+  loop-rest-2-measure = λ now. length now.rest;
+}

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/jiayaoqijia/ethereum_ssz-rattle/security/advisories/new
+    about: Please report security problems here, in private, and not in an issue.
+  - name: Report a bug in the Rust crates
+    url: https://github.com/sigp/ethereum_ssz/issues
+    about: This project has no part in the Rust crates, and can't fix its bugs.

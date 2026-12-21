@@ -1,0 +1,495 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Lists of values of one type. `V` says which values the type has, and `f` is how one is written.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr, min, ◌&&◌, ◌⊎◌
+from Rattle.ssz.specs.Lemmas.Slots use complete, length-little, sound
+from Rattle.ssz.specs.Reading use
+    AreBytes, Each, Fits, Follow, HasTable, InOrder, IsTable, IsWellFormed, Slot, Starts, bodies, filled, first_of,
+    is_positive, is_some, next_start, number, room, rooms, slots, table, times
+from Rattle.ssz.specs.Serialize use
+    Fixed, Part, Variable, fixed_lengths, fixed_parts, little, part, serialize, serialize_all, variable_parts
+from native.List use
+    drop, drop_left, get_elem?, length, length-append, length-drop, length-take, take, take-append-drop, take_left
+from native.Nat use mul-suc
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub flat : {A : Type 0} → (A → List ℕ) → List A → List ℕ
+flat f [] = []
+flat f (v ∷ vs) = f v ++ flat f vs
+
+abbrev pub heads : {A : Type 0} → (A → List ℕ) → (at : ℕ) → List A → List ℕ
+heads f at [] = []
+heads f at (v ∷ vs) = little 4 at ++ heads f (at + length (f v)) vs
+
+abbrev pub weigh : {A : Type 0} → (A → List ℕ) → (each : ℕ) → List A → ℕ
+weigh f each [] = 0
+weigh f each (v ∷ vs) = each + length (f v) + weigh f each vs
+
+-- ---- Writing
+
+fixed-front : {A : Type 0} (f : A → List ℕ) (c at : ℕ) (vs : List A) →
+    fixed_parts at (map (λ v. part (some c) (f v)) vs) ≡ flat f vs
+fixed-front f c at [] = refl
+fixed-front f c at (v ∷ vs) = ap (λ l. f v ++ l) (fixed-front f c at vs)
+
+fixed-back : {A : Type 0} (f : A → List ℕ) (c : ℕ) (vs : List A) →
+    variable_parts (map (λ v. part (some c) (f v)) vs) ≡ []
+fixed-back f c [] = refl
+fixed-back f c (v ∷ vs) = fixed-back f c vs
+
+variable-front : {A : Type 0} (f : A → List ℕ) (at : ℕ) (vs : List A) →
+    fixed_parts at (map (λ v. part none (f v)) vs) ≡ heads f at vs
+variable-front f at [] = refl
+variable-front f at (v ∷ vs) = ap (λ l. little 4 at ++ l) (variable-front f (at + length (f v)) vs)
+
+variable-back : {A : Type 0} (f : A → List ℕ) (vs : List A) →
+    variable_parts (map (λ v. part none (f v)) vs) ≡ flat f vs
+variable-back f [] = refl
+variable-back f (v ∷ vs) = ap (λ l. f v ++ l) (variable-back f vs)
+
+variable-room : {A : Type 0} (f : A → List ℕ) (vs : List A) →
+    fixed_lengths (map (λ v. part none (f v)) vs) ≡ 4 * length vs
+variable-room f [] = refl
+variable-room f (v ∷ vs) = omega (variable-room f vs)
+
+pub serial-fixed : {A : Type 0} (f : A → List ℕ) (size : Option ℕ) (vs : List A) → is_some size ≡ true →
+    serialize_all size f vs ≡ flat f vs
+serial-fixed f none vs is = cc
+serial-fixed f (some c) vs is =
+    let at : ℕ = fixed_lengths (map (λ v. part (some c) (f v)) vs) in
+      ap (λ l. l ++ variable_parts (map (λ v. part (some c) (f v)) vs)) (fixed-front f c at vs)
+      ∙ ap (λ l. flat f vs ++ l) (fixed-back f c vs) ∙ append-nil (flat f vs)
+
+pub serial-variable : {A : Type 0} (f : A → List ℕ) (size : Option ℕ) (vs : List A) → is_some size ≡ false →
+    serialize_all size f vs ≡ heads f (4 * length vs) vs ++ flat f vs
+serial-variable f (some c) vs is = cc
+serial-variable f none vs is =
+    let ps : List Part = map (λ v. part none (f v)) vs in
+      ap (λ n. fixed_parts n ps ++ variable_parts ps) (variable-room f vs)
+      ∙ ap (λ l. l ++ variable_parts ps) (variable-front f (4 * length vs) vs)
+      ∙ ap (λ l. heads f (4 * length vs) vs ++ l) (variable-back f vs)
+
+length-flat : {A : Type 0} (f : A → List ℕ) (vs : List A) → length (flat f vs) ≡ weigh f 0 vs
+length-flat f [] = refl
+length-flat f (v ∷ vs) = omega (length-append (f v) (flat f vs), length-flat f vs)
+
+length-heads : {A : Type 0} (f : A → List ℕ) (at : ℕ) (vs : List A) →
+    length (heads f at vs) + weigh f 0 vs ≡ weigh f 4 vs
+length-heads f at [] = refl
+length-heads f at (v ∷ vs) =
+    omega (length-append (little 4 at) (heads f (at + length (f v)) vs), length-little 4 at,
+      length-heads f (at + length (f v)) vs)
+
+pub length-heads4 : {A : Type 0} (f : A → List ℕ) (at : ℕ) (vs : List A) → length (heads f at vs) ≡ 4 * length vs
+length-heads4 f at [] = refl
+length-heads4 f at (v ∷ vs) =
+    omega (length-append (little 4 at) (heads f (at + length (f v)) vs), length-little 4 at,
+      length-heads4 f (at + length (f v)) vs)
+
+pub weigh-four : {A : Type 0} (f : A → List ℕ) (vs : List A) → 4 * length vs + weigh f 0 vs ≡ weigh f 4 vs
+weigh-four f [] = refl
+weigh-four f (v ∷ vs) = omega (weigh-four f vs)
+
+pub weigh-fixed : {A : Type 0} (f : A → List ℕ) (size : Option ℕ) (vs : List A) → is_some size ≡ true →
+    length (serialize_all size f vs) ≡ weigh f 0 vs
+weigh-fixed f size vs is = ap length (serial-fixed f size vs is) ∙ length-flat f vs
+
+pub weigh-variable : {A : Type 0} (f : A → List ℕ) (size : Option ℕ) (vs : List A) → is_some size ≡ false →
+    length (serialize_all size f vs) ≡ weigh f 4 vs
+weigh-variable f size vs is =
+    ap length (serial-variable f size vs is) ∙ length-append (heads f (4 * length vs) vs) (flat f vs)
+    ∙ ap (λ n. length (heads f (4 * length vs) vs) + n) (length-flat f vs) ∙ length-heads f (4 * length vs) vs
+
+-- ---- Reading elements of fixed size
+
+pub each-append : {A : Type 0} (V : A → Type 0) (xs ys : List A) → Each V xs → Each V ys → Each V (xs ++ ys)
+each-append V [] ys left right = right
+each-append V (x ∷ xs) ys left right = (left.0, each-append V xs ys left.1 right)
+
+each-drop : {A : Type 0} (V : A → Type 0) (n : ℕ) (xs : List A) → Each V xs → Each V (drop n xs)
+each-drop V zero xs each = each
+each-drop V (suc n) [] each = tt
+each-drop V (suc n) (x ∷ xs) each = each-drop V n xs each.1
+
+pub flat-append : {A : Type 0} (f : A → List ℕ) (xs ys : List A) → flat f (xs ++ ys) ≡ flat f xs ++ flat f ys
+flat-append f [] ys = refl
+flat-append f (x ∷ xs) ys = ap (λ l. f x ++ l) (flat-append f xs ys) ∙ sym (append_assoc (f x) (flat f xs) (flat f ys))
+
+-- What the loop knows: `values` are read, `rest` isn't, and any list that was written starts like this.
+abbrev pub Reads : {A : Type 0} → (A → Type 0) → (A → List ℕ) → List ℕ → List A → List ℕ → Type 0
+Reads {A} V f input values rest =
+    Each V values × (input ≡ flat f values ++ rest)
+      × ((whole : List A) → Each V whole → input ≡ flat f whole → length input < 2 ^ 32 →
+          (tail : List A) × (whole ≡ values ++ tail) × Each V tail × (rest ≡ flat f tail))
+
+pub reads-start : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (input : List ℕ) → Reads V f input [] input
+reads-start V f input = (tt, refl, λ whole each is small. (whole, refl, each, is))
+
+pub reads-step : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (input : List ℕ) (values : List A) (rest : List ℕ)
+    (w : ℕ) (v : A) → Reads V f input values rest → 1 ≤ w → w ≤ length rest → ((u : A) → V u → length (f u) < 2 ^ 32 → length (f u) ≡ w) →
+    V v → take w rest ≡ f v →
+    ((u : A) → V u → take w rest ≡ f u → length (take w rest) < 2 ^ 32 → v ≡ u) →
+    Reads V f input (values ++ [ v ]) (drop w rest)
+reads-step {A} V f input values rest w v reads one long wide good is only_v =
+    (each-append V values [ v ] reads.0 (good, tt),
+      reads.1 ∙ ap (λ l. flat f values ++ l) (sym (take-append-drop w rest) ∙ ap (λ l. l ++ drop w rest) is)
+      ∙ sym (append_assoc (flat f values) (f v) (drop w rest))
+      ∙ ap (λ l. l ++ drop w rest) (ap (λ l. flat f values ++ l) (sym (append-nil (f v))) ∙ sym (flat-append f values [ v ])),
+      λ whole each same small. go whole small (reads.2 whole each same small))
+  where
+    go : (whole : List A) → length input < 2 ^ 32 →
+        ((tail : List A) × (whole ≡ values ++ tail) × Each V tail × (rest ≡ flat f tail)) →
+        (tail : List A) × (whole ≡ (values ++ [ v ]) ++ tail) × Each V tail × (drop w rest ≡ flat f tail)
+    go whole small ([], split, each, left) = absurd (omega (one, long, ap length left))
+    go whole small (t ∷ tail, split, each, left) =
+        let own : length (f t) < 2 ^ 32 =
+          omega (ap length reads.1, length-append (flat f values) rest, ap length left,
+            length-append (f t) (flat f tail), small) in
+        let size : length (f t) ≡ w = wide t each.0 own in
+        let front : take w rest ≡ f t =
+          ap (take w) left ∙ ap (λ n. take n (f t ++ flat f tail)) (sym size) ∙ take_left (f t) (flat f tail) in
+        let short : length (take w rest) < 2 ^ 32 = omega (ap length front, own) in
+        let same : v ≡ t = only_v t each.0 front short in
+          (tail, split ∙ ap (λ x. values ++ (x ∷ tail)) (sym same) ∙ sym (append_assoc values [ v ] tail), each.1,
+            ap (drop w) left ∙ ap (λ n. drop n (f t ++ flat f tail)) (sym size)
+            ∙ drop_left (f t) (flat f tail))
+
+-- If the next element isn't there or is wrong, no list was written.
+pub reads-refused : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (input : List ℕ) (values : List A) (rest : List ℕ)
+    (w : ℕ) → Reads V f input values rest → 1 ≤ length rest → ((u : A) → V u → length (f u) < 2 ^ 32 → length (f u) ≡ w) →
+    (w ≤ length rest → (u : A) → V u → take w rest ≡ f u → length (take w rest) < 2 ^ 32 → ⊥) →
+    (whole : List A) → Each V whole → input ≡ flat f whole → length input < 2 ^ 32 → ⊥
+reads-refused {A} V f input values rest w reads some_left wide wrong whole each is small =
+    go (reads.2 whole each is small)
+  where
+    go : ((tail : List A) × (whole ≡ values ++ tail) × Each V tail × (rest ≡ flat f tail)) → ⊥
+    go ([], split, each, left) = omega (some_left, ap length left)
+    go (t ∷ tail, split, each, left) =
+        let total : length rest ≡ length (f t) + length (flat f tail) =
+          ap length left ∙ length-append (f t) (flat f tail) in
+        let own : length (f t) < 2 ^ 32 =
+          omega (ap length reads.1, length-append (flat f values) rest, total, small) in
+        let size : length (f t) ≡ w = wide t each.0 own in
+        let front : take w rest ≡ f t =
+          ap (take w) left ∙ ap (λ n. take n (f t ++ flat f tail)) (sym size) ∙ take_left (f t) (flat f tail) in
+          wrong (omega (total, size)) t each.0 front (omega (ap length front, own))
+
+pub reads-done : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (input : List ℕ) (values : List A) (rest : List ℕ)
+    (w : ℕ) → Reads V f input values rest → rest ≡ [] → 1 ≤ w → ((u : A) → V u → length (f u) < 2 ^ 32 → length (f u) ≡ w) →
+    (input ≡ flat f values)
+      × ((whole : List A) → Each V whole → input ≡ flat f whole → length input < 2 ^ 32 → values ≡ whole)
+reads-done {A} V f input values rest w reads empty one wide =
+    (reads.1 ∙ ap (λ l. flat f values ++ l) empty ∙ append-nil (flat f values),
+      λ whole each is small. go whole (reads.2 whole each is small))
+  where
+    go : (whole : List A) → ((tail : List A) × (whole ≡ values ++ tail) × Each V tail × (rest ≡ flat f tail)) →
+        values ≡ whole
+    go whole ([], split, each, left) = sym (split ∙ append-nil values)
+    go whole (t ∷ tail, split, each, left) =
+        let total : 0 ≡ length (f t) + length (flat f tail) =
+          ap length (sym empty ∙ left) ∙ length-append (f t) (flat f tail) in
+          absurd (omega (one, wide t each.0 (omega total), total))
+
+-- ---- Reading elements of variable size
+
+nones : ℕ → List (Option ℕ)
+nones zero = []
+nones (suc n) = none ∷ nones n
+
+marked : List ℕ → List Slot
+marked [] = []
+marked (s ∷ l) = Starts s ∷ marked l
+
+rooms-nones : (n : ℕ) → rooms (nones n) ≡ 4 * n
+unfolding nones
+rooms-nones zero = refl
+rooms-nones (suc n) = omega (rooms-nones n)
+
+slots-nones : (n : ℕ) (bytes : List ℕ) → slots (nones n) bytes ≡ marked (table n bytes)
+unfolding nones marked
+slots-nones zero bytes = refl
+slots-nones (suc n) bytes = ap (λ l. Starts (number (take 4 bytes)) ∷ l) (slots-nones n (drop 4 bytes))
+
+next-marked : (l : List ℕ) (end : ℕ) → next_start (marked l) end ≡ first_of l end
+unfolding marked
+next-marked [] end = refl
+next-marked (s ∷ l) end = refl
+
+filled-marked : (l input : List ℕ) → filled (marked l) (length input) input ≡ map Variable (bodies l input)
+unfolding marked
+filled-marked [] input = refl
+filled-marked (s ∷ l) input =
+    ap (λ n. Variable (take (n - s) (drop s input)) ∷ filled (marked l) (length input) input)
+      (next-marked l (length input))
+    ∙ ap (λ r. Variable (take (first_of l (length input) - s) (drop s input)) ∷ r) (filled-marked l input)
+
+to-order : (at end : ℕ) (l : List ℕ) → Follow at l end → InOrder at (marked l) end
+unfolding marked
+to-order at end [] good = good
+to-order at end (s ∷ l) good = (good.0, to-order s end l good.1)
+
+from-order : (at end : ℕ) (l : List ℕ) → InOrder at (marked l) end → Follow at l end
+unfolding marked
+from-order at end [] good = good
+from-order at end (s ∷ l) good = (good.0, from-order s end l good.1)
+
+pub table-sound : (n : ℕ) (input : List ℕ) → AreBytes input → HasTable (suc n) input →
+    serialize (map Variable (bodies (table (suc n) input) input)) ≡ input
+table-sound n input each good =
+    let same : slots (nones (suc n)) input ≡ marked (table (suc n) input) = slots-nones (suc n) input in
+    let room : rooms (nones (suc n)) ≡ 4 * suc n = rooms-nones (suc n) in
+    let end : ℕ = length input in
+    let start : next_start (slots (nones (suc n)) input) end ≡ rooms (nones (suc n)) =
+      ap (λ s. next_start s end) same ∙ next-marked (table (suc n) input) end ∙ good.1.0 ∙ sym room in
+    let order : InOrder (rooms (nones (suc n))) (slots (nones (suc n)) input) end =
+      subst (λ s. InOrder (rooms (nones (suc n))) s end) (sym same)
+        (to-order (rooms (nones (suc n))) end (table (suc n) input) (omega (room, good.1.0), good.1.1)) in
+      ap serialize (sym (ap (λ s. filled s end input) same ∙ filled-marked (table (suc n) input) input))
+      ∙ sound (nones (suc n)) input each (omega (room, good.0), start, order)
+
+fits-nones : (bs : List (List ℕ)) → Fits (nones (length bs)) (map Variable bs)
+unfolding nones
+fits-nones [] = tt
+fits-nones (b ∷ bs) = fits-nones bs
+
+unwrap : (xs ys : List (List ℕ)) → map Variable xs ≡ map Variable ys → xs ≡ ys
+unwrap [] [] is = refl
+unwrap [] (y ∷ ys) is = cc
+unwrap (x ∷ xs) [] is = cc
+unwrap (x ∷ xs) (y ∷ ys) is =
+    let first : x ≡ y = cc in
+    let rest : map Variable xs ≡ map Variable ys = cc in
+      ap (λ v. v ∷ xs) first ∙ ap (λ l. y ∷ l) (unwrap xs ys rest)
+
+pub table-complete : (b : List ℕ) (bs : List (List ℕ)) (input : List ℕ) → input ≡ serialize (map Variable (b ∷ bs)) →
+    length input < 2 ^ 32 →
+    (number (take 4 input) ≡ 4 * suc (length bs)) × HasTable (suc (length bs)) input
+      × (bodies (table (suc (length bs)) input) input ≡ b ∷ bs)
+table-complete b bs input is small =
+    let n : ℕ = suc (length bs) in
+    let end : ℕ = length input in
+    let both : IsWellFormed (nones n) input
+        × (filled (slots (nones n) input) end input ≡ map Variable (b ∷ bs)) =
+      complete (nones n) (map Variable (b ∷ bs)) input (fits-nones (b ∷ bs)) is small in
+    let same : slots (nones n) input ≡ marked (table n input) = slots-nones n input in
+    let room : rooms (nones n) ≡ 4 * n = rooms-nones n in
+    let first : number (take 4 input) ≡ 4 * n =
+      sym (ap (λ s. next_start s end) same ∙ next-marked (table n input) end) ∙ both.0.1 ∙ room in
+    let order : Follow (rooms (nones n)) (table n input) end =
+      from-order (rooms (nones n)) end (table n input)
+        (subst (λ s. InOrder (rooms (nones n)) s end) same both.0.2) in
+      (first, (omega (room, both.0.0), (first, order.1)),
+        unwrap (bodies (table n input) input) (b ∷ bs)
+          (sym (ap (λ s. filled s end input) same ∙ filled-marked (table n input) input) ∙ both.1))
+
+pub length-table : (n : ℕ) (bytes : List ℕ) → length (table n bytes) ≡ n
+length-table zero bytes = refl
+length-table (suc n) bytes = omega (length-table n (drop 4 bytes))
+
+pub length-bodies : (l input : List ℕ) → length (bodies l input) ≡ length l
+length-bodies [] input = refl
+length-bodies (s ∷ l) input = omega (length-bodies l input)
+
+pub body-short : (l input : List ℕ) (i : ℕ) (b : List ℕ) → get_elem? (bodies l input) i ≡ some b →
+    length b ≤ length input
+body-short [] input i b is = cc
+body-short (s ∷ l) input zero b is =
+    let same : take (first_of l (length input) - s) (drop s input) ≡ b = cc in
+      omega (ap length same, length-take (first_of l (length input) - s) (drop s input), length-drop s input)
+body-short (s ∷ l) input (suc i) b is = body-short l input i b is
+
+map-part : {A : Type 0} (f : A → List ℕ) (vs : List A) → map (λ v. part none (f v)) vs ≡ map Variable (map f vs)
+map-part f [] = refl
+map-part f (v ∷ vs) = ap (λ l. Variable (f v) ∷ l) (map-part f vs)
+
+pub serial-bodies : {A : Type 0} (f : A → List ℕ) (size : Option ℕ) (vs : List A) → is_some size ≡ false →
+    serialize_all size f vs ≡ serialize (map Variable (map f vs))
+serial-bodies f (some c) vs is = cc
+serial-bodies f none vs is = ap serialize (map-part f vs)
+
+-- What the loop knows after `i` bodies.
+abbrev pub Picks : {A : Type 0} → (A → Type 0) → (A → List ℕ) → List (List ℕ) → List A → ℕ → Type 0
+Picks {A} V f bs values i =
+    (i ≡ length values) × Each V values × (bs ≡ map f values ++ drop i bs)
+      × ((whole : List A) → Each V whole → bs ≡ map f whole → Each (λ b. length b < 2 ^ 32) bs →
+          (tail : List A) × (whole ≡ values ++ tail) × Each V tail × (drop i bs ≡ map f tail))
+
+pub picks-start : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (bs : List (List ℕ)) → Picks V f bs [] 0
+picks-start V f bs = (refl, tt, refl, λ whole each is small. (whole, refl, each, is))
+
+at-drop : (bs : List (List ℕ)) (i : ℕ) (b : List ℕ) → get_elem? bs i ≡ some b → drop i bs ≡ b ∷ drop (i + 1) bs
+at-drop [] i b is = cc
+at-drop (x ∷ bs) zero b is =
+    let same : x ≡ b = cc in ap (λ y. y ∷ bs) same
+at-drop (x ∷ bs) (suc i) b is = at-drop bs i b is ∙ ap (λ n. b ∷ drop n (x ∷ bs)) next
+  where
+    next : suc (i + 1) ≡ suc i + 1
+    next = omega
+
+at-each : {A : Type 0} (V : A → Type 0) (l : List A) (i : ℕ) (x : A) → get_elem? l i ≡ some x → Each V l → V x
+at-each V [] i x is each = cc
+at-each V (y ∷ l) zero x is each =
+    let same : y ≡ x = cc in subst V same each.0
+at-each V (y ∷ l) (suc i) x is each = at-each V l i x is each.1
+
+map-append : {A : Type 0} (f : A → List ℕ) (xs ys : List A) → map f (xs ++ ys) ≡ map f xs ++ map f ys
+map-append f [] ys = refl
+map-append f (x ∷ xs) ys = ap (λ l. f x ∷ l) (map-append f xs ys)
+
+pub picks-step : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (bs : List (List ℕ)) (values : List A) (i : ℕ)
+    (b : List ℕ) (v : A) → Picks V f bs values i → get_elem? bs i ≡ some b → V v → b ≡ f v →
+    ((u : A) → V u → b ≡ f u → length b < 2 ^ 32 → v ≡ u) → Picks V f bs (values ++ [ v ]) (i + 1)
+picks-step {A} V f bs values i b v picks at good is only_v =
+    (omega (picks.0, length-append values [ v ]), each-append V values [ v ] picks.1 (good, tt),
+      picks.2 ∙ ap (λ l. map f values ++ l) (at-drop bs i b at ∙ ap (λ x. x ∷ drop (i + 1) bs) is)
+      ∙ sym (append_assoc (map f values) [ f v ] (drop (i + 1) bs))
+      ∙ ap (λ l. l ++ drop (i + 1) bs) (sym (map-append f values [ v ])),
+      λ whole each same small. go whole (at-each (λ x. length x < 2 ^ 32) bs i b at small) (picks.3 whole each same small))
+  where
+    go : (whole : List A) → length b < 2 ^ 32 →
+        ((tail : List A) × (whole ≡ values ++ tail) × Each V tail × (drop i bs ≡ map f tail)) →
+        (tail : List A) × (whole ≡ (values ++ [ v ]) ++ tail) × Each V tail × (drop (i + 1) bs ≡ map f tail)
+    go whole short ([], split, each, left) =
+        let clash : b ∷ drop (i + 1) bs ≡ [] = sym (at-drop bs i b at) ∙ left in cc
+    go whole short (t ∷ tail, split, each, left) =
+        let joined : b ∷ drop (i + 1) bs ≡ f t ∷ map f tail = sym (at-drop bs i b at) ∙ left in
+        let front : b ≡ f t = cc in
+        let back : drop (i + 1) bs ≡ map f tail = cc in
+        let same : v ≡ t = only_v t each.0 front short in
+          (tail, split ∙ ap (λ x. values ++ (x ∷ tail)) (sym same) ∙ sym (append_assoc values [ v ] tail), each.1, back)
+
+pub picks-refused : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (bs : List (List ℕ)) (values : List A) (i : ℕ)
+    (b : List ℕ) → Picks V f bs values i → get_elem? bs i ≡ some b →
+    ((u : A) → V u → b ≡ f u → length b < 2 ^ 32 → ⊥) →
+    (whole : List A) → Each V whole → bs ≡ map f whole → Each (λ x. length x < 2 ^ 32) bs → ⊥
+picks-refused {A} V f bs values i b picks at wrong whole each is small =
+    go (picks.3 whole each is small)
+  where
+    go : ((tail : List A) × (whole ≡ values ++ tail) × Each V tail × (drop i bs ≡ map f tail)) → ⊥
+    go ([], split, each, left) =
+        let clash : b ∷ drop (i + 1) bs ≡ [] = sym (at-drop bs i b at) ∙ left in cc
+    go (t ∷ tail, split, each, left) =
+        let joined : b ∷ drop (i + 1) bs ≡ f t ∷ map f tail = sym (at-drop bs i b at) ∙ left in
+        let front : b ≡ f t = cc in
+          wrong t each.0 front (at-each (λ x. length x < 2 ^ 32) bs i b at small)
+
+drop-past : (bs : List (List ℕ)) (i : ℕ) → length bs ≤ i → drop i bs ≡ []
+drop-past [] zero past = refl
+drop-past [] (suc i) past = refl
+drop-past (b ∷ bs) zero past = absurd (omega past)
+drop-past (b ∷ bs) (suc i) past = drop-past bs i (omega past)
+
+pub picks-done : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (bs : List (List ℕ)) (values : List A) (i : ℕ) →
+    Picks V f bs values i → length bs ≤ i →
+    (bs ≡ map f values)
+      × ((whole : List A) → Each V whole → bs ≡ map f whole → Each (λ b. length b < 2 ^ 32) bs → values ≡ whole)
+picks-done {A} V f bs values i picks past =
+    let none_left : drop i bs ≡ [] = drop-past bs i past in
+      (picks.2 ∙ ap (λ l. map f values ++ l) none_left ∙ append-nil (map f values),
+        λ whole each is small. go whole none_left (picks.3 whole each is small))
+  where
+    go : (whole : List A) → drop i bs ≡ [] →
+        ((tail : List A) × (whole ≡ values ++ tail) × Each V tail × (drop i bs ≡ map f tail)) → values ≡ whole
+    go whole none_left ([], split, each, left) = sym (split ∙ append-nil values)
+    go whole none_left (t ∷ tail, split, each, left) =
+        let clash : [] ≡ f t ∷ map f tail = sym none_left ∙ left in cc
+
+pub bodies-short : (l input : List ℕ) → length input < 2 ^ 32 → Each (λ b. length b < 2 ^ 32) (bodies l input)
+bodies-short [] input small = tt
+bodies-short (s ∷ l) input small =
+    (omega (small, length-take (first_of l (length input) - s) (drop s input), length-drop s input),
+      bodies-short l input small)
+
+-- ---- What the types say of their sizes
+
+pub width-is : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (size : Option ℕ) (w : ℕ) → is_some size ≡ true →
+    w ≡ min (room size) (2 ^ 64 - 1) → ((u : A) (count : ℕ) → V u → size ≡ some count → length (f u) ≡ count) →
+    (u : A) → V u → length (f u) < 2 ^ 32 → length (f u) ≡ w
+width-is V f none w fixed is sized u good small = cc
+width-is V f (some c) w fixed is sized u good small = omega (is, sized u c good refl, small)
+
+pub serial-empty : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (size : Option ℕ) → is_positive size ≡ true →
+    ((u : A) (count : ℕ) → V u → size ≡ some count → length (f u) ≡ count) →
+    (vs : List A) → Each V vs → serialize_all size f vs ≡ [] → vs ≡ []
+serial-empty V f size positive sized [] each is = refl
+serial-empty V f none positive sized (v ∷ vs) each is =
+    absurd (omega (ap length is, weigh-variable f none (v ∷ vs) refl))
+serial-empty V f (some zero) positive sized (v ∷ vs) each is = cc
+serial-empty V f (some (suc c)) positive sized (v ∷ vs) each is =
+    absurd (omega (ap length is, weigh-fixed f (some (suc c)) (v ∷ vs) refl, sized v (suc c) each.0 refl))
+
+pub both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both false b is = cc
+both true b is = (refl, is)
+
+-- ---- Lists of elements of variable size, as a whole
+
+pub variable-sound : {A : Type 0} (f : A → List ℕ) (size : Option ℕ) (input : List ℕ) (n : ℕ) (values : List A) →
+    is_some size ≡ false → AreBytes input → 1 ≤ n → HasTable n input →
+    bodies (table n input) input ≡ map f values → input ≡ serialize_all size f values
+variable-sound f size input zero values variable each one has is = absurd (omega one)
+variable-sound f size input (suc n) values variable each one has is =
+    sym (table-sound n input each has) ∙ ap (λ bs. serialize (map Variable bs)) is
+    ∙ sym (serial-bodies f size values variable)
+
+pub variable-complete : {A : Type 0} (f : A → List ℕ) (size : Option ℕ) (input : List ℕ) (whole : List A) →
+    is_some size ≡ false → 1 ≤ length input → input ≡ serialize_all size f whole → length input < 2 ^ 32 →
+    (n : ℕ) → n ≡ number (take 4 input) / 4 →
+    (number (take 4 input) ≡ 4 * n) × (1 ≤ n) × HasTable n input × (bodies (table n input) input ≡ map f whole)
+variable-complete f size input [] variable some_bytes is small n count = absurd (omega (some_bytes, ap length is))
+variable-complete f size input (v ∷ vs) variable some_bytes is small n count =
+    let all : (number (take 4 input) ≡ 4 * suc (length (map f vs))) × HasTable (suc (length (map f vs))) input
+        × (bodies (table (suc (length (map f vs))) input) input ≡ f v ∷ map f vs) =
+      table-complete (f v) (map f vs) input (is ∙ serial-bodies f size (v ∷ vs) variable) small in
+    let same : n ≡ suc (length (map f vs)) = omega (count, all.0) in
+      (omega (same, all.0), omega same, subst (λ k. HasTable k input) (sym same) all.1,
+        ap (λ k. bodies (table k input) input) same ∙ all.2)
+
+-- ---- Vectors, whose size is that of all elements together
+
+at-least : (c n : ℕ) → 1 ≤ n → c ≤ c * n
+at-least c zero one = absurd (omega one)
+at-least c (suc n) one = omega (mul-suc c n)
+
+capped-times : (c n top : ℕ) → 1 ≤ n → min (min c top * n) top ≡ min (c * n) top
+capped-times c n top one =
+    let cases : (c ≤ top) ⊎ (top < c) = omega in
+      elim cases [
+        inl le ↦
+          let same : min c top ≡ c = omega le in ap (λ k. min (k * n) top) same
+      | inr gt ↦
+          let same : min c top ≡ top = omega gt in
+            ap (λ k. min (k * n) top) same ∙ omega (gt, at-least c n one, at-least top n one) ]
+
+pub vector-width : (size : Option ℕ) (w n r : ℕ) → 1 ≤ n → is_some size ≡ true →
+    w ≡ min (room size) (2 ^ 64 - 1) → r ≡ min (w * n) (2 ^ 64 - 1) →
+    r ≡ min (room (times n size)) (2 ^ 64 - 1)
+vector-width none w n r one fixed width is = cc
+vector-width (some c) w n r one fixed width is =
+    is ∙ ap (λ k. min (k * n) (2 ^ 64 - 1)) width ∙ capped-times c n (2 ^ 64 - 1) one
+
+pub vector-room : (size : Option ℕ) (n : ℕ) → is_some size ≡ false → min (room (times n size)) (2 ^ 64 - 1) ≡ 4
+vector-room none n variable = refl
+vector-room (some c) n variable = cc
+
+weigh-same : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (c : ℕ) (vs : List A) →
+    ((u : A) → V u → length (f u) ≡ c) → Each V vs → weigh f 0 vs ≡ c * length vs
+weigh-same V f c [] sized each = omega
+weigh-same V f c (v ∷ vs) sized each =
+    omega (sized v each.0, weigh-same V f c vs sized each.1, mul-suc c (length vs))
+
+pub vector-sized : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (size : Option ℕ) (n : ℕ) →
+    ((u : A) (count : ℕ) → V u → size ≡ some count → length (f u) ≡ count) →
+    (vs : List A) (count : ℕ) → Each V vs → length vs ≡ n → times n size ≡ some count →
+    length (serialize_all size f vs) ≡ count
+vector-sized V f none n sized vs count each long is = cc
+vector-sized V f (some c) n sized vs count each long is =
+    let total : c * n ≡ count = cc in
+      weigh-fixed f (some c) vs refl ∙ weigh-same V f c vs (λ u good. sized u c good refl) each
+      ∙ ap (λ k. c * k) long ∙ total

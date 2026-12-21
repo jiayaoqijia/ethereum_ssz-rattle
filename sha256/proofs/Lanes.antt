@@ -1,0 +1,120 @@
+-- Copyright 2026 The chacha20-rattle Authors
+-- Copyright 2026 The blake3-rattle Authors
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the operations on vectors do in one lane.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lanes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.sha256.crate.needs use
+    words-impl-Word-for-Lanes-choose-returns-goal, words-impl-Word-for-Lanes-differ-returns-goal,
+    words-impl-Word-for-Lanes-most-returns-goal, words-impl-Word-for-Lanes-plus-returns-goal,
+    words-impl-Word-for-Lanes-shift-returns-goal, words-impl-Word-for-Lanes-turn-returns-goal
+from Rattle.sha256.crate.proofs.Digits use choose-is, most-is
+from Rattle.sha256.specs.Fips use add, ch, maj, rotr, shr
+from native.List use get_or, length, replicate
+from native.Nat use zero-div, zero-mul
+from std.List use List, [], zip_with, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub lane_of_zip : (f : ℕ → ℕ → ℕ) (nothing : f 0 0 ≡ 0) (xs ys : List ℕ) (k : ℕ)
+    → length xs ≡ length ys
+    → get_or (zip_with f xs ys) k 0 ≡ f (get_or xs k 0) (get_or ys k 0)
+unfolding zip_with
+lane_of_zip f nothing [] [] k same = sym nothing
+lane_of_zip f nothing [] (y ∷ ys) k same = absurd omega
+lane_of_zip f nothing (x ∷ xs) [] k same = absurd omega
+lane_of_zip f nothing (x ∷ xs) (y ∷ ys) zero same = refl
+lane_of_zip f nothing (x ∷ xs) (y ∷ ys) (suc k) same = lane_of_zip f nothing xs ys k omega
+
+-- The same when each lane of the second vector is `y`
+pub lane_of_splat : (f : ℕ → ℕ → ℕ) (y : ℕ) (nothing : f 0 y ≡ 0) (xs : List ℕ) (count k : ℕ)
+    → length xs ≡ count
+    → get_or (zip_with f xs (replicate count y)) k 0 ≡ f (get_or xs k 0) y
+unfolding replicate zip_with
+lane_of_splat f y nothing [] zero k same = sym nothing
+lane_of_splat f y nothing [] (suc count) k same = absurd omega
+lane_of_splat f y nothing (x ∷ xs) zero k same = absurd omega
+lane_of_splat f y nothing (x ∷ xs) (suc count) zero same = refl
+lane_of_splat f y nothing (x ∷ xs) (suc count) (suc k) same = lane_of_splat f y nothing xs count k omega
+
+both : (f : ℕ → ℕ → ℕ) (nothing : f 0 0 ≡ 0) (k : ℕ) (xs ys all : List ℕ) → length xs ≡ 8 → length ys ≡ 8 →
+    all ≡ zip_with f xs ys → get_or all k 0 ≡ f (get_or xs k 0) (get_or ys k 0)
+both f nothing k xs ys all in_x in_y is = ap (λ it. get_or it k 0) is ∙ lane_of_zip f nothing xs ys k (in_x ∙ sym in_y)
+
+pub words-impl-Word-for-Lanes-plus-returns {𝓁} : words-impl-Word-for-Lanes-plus-returns-goal {𝓁}
+words-impl-Word-for-Lanes-plus-returns known k below =
+    both add refl k known.args.self known.args.other known.add.result known.ranges.self-length known.ranges.other-length
+      known.add.ensures.value
+
+pub words-impl-Word-for-Lanes-differ-returns {𝓁} : words-impl-Word-for-Lanes-differ-returns-goal {𝓁}
+words-impl-Word-for-Lanes-differ-returns known k below =
+    both bit_xor refl k known.args.self known.args.other known.bitxor.result known.ranges.self-length
+      known.ranges.other-length known.bitxor.ensures.value
+
+pub words-impl-Word-for-Lanes-choose-returns {𝓁} : words-impl-Word-for-Lanes-choose-returns-goal {𝓁}
+words-impl-Word-for-Lanes-choose-returns known k below =
+    let x = known.args.self in
+    let y = known.args.b in
+    let z = known.args.c in
+    both bit_xor refl k z known.bitand.result known.bitxor-2.result known.ranges.c-length known.bitand.range-length
+      known.bitxor-2.ensures.value
+    ∙ ap (bit_xor (get_or z k 0))
+      (both bit_and refl k x known.bitxor.result known.bitand.result known.ranges.self-length known.bitxor.range-length
+          known.bitand.ensures.value
+        ∙ ap (bit_and (get_or x k 0))
+          (both bit_xor refl k y z known.bitxor.result known.ranges.b-length known.ranges.c-length
+            known.bitxor.ensures.value))
+    ∙ choose-is (get_or x k 0) (get_or y k 0) (get_or z k 0) (known.ranges.self-lanes k below)
+      (known.ranges.b-lanes k below) (known.ranges.c-lanes k below)
+
+pub words-impl-Word-for-Lanes-most-returns {𝓁} : words-impl-Word-for-Lanes-most-returns-goal {𝓁}
+words-impl-Word-for-Lanes-most-returns known k below =
+    let x = known.args.self in
+    let y = known.args.b in
+    let z = known.args.c in
+    let one = both bit_and refl k x y known.bitand.result known.ranges.self-length known.ranges.b-length
+      known.bitand.ensures.value in
+    let any = both bit_or refl k x y known.bitor.result known.ranges.self-length known.ranges.b-length
+      known.bitor.ensures.value in
+    let two = both bit_and refl k z known.bitor.result known.bitand-2.result known.ranges.c-length
+      known.bitor.range-length known.bitand-2.ensures.value in
+    both bit_or refl k known.bitand.result known.bitand-2.result known.bitor-2.result known.bitand.range-length
+      known.bitand-2.range-length known.bitor-2.ensures.value
+    ∙ ap (λ a. bit_or a (get_or known.bitand-2.result k 0)) one
+    ∙ ap (bit_or (bit_and (get_or x k 0) (get_or y k 0))) (two ∙ ap (bit_and (get_or z k 0)) any)
+    ∙ most-is (get_or x k 0) (get_or y k 0) (get_or z k 0)
+
+shifted : (by k : ℕ) (xs all : List ℕ) → by < 32 → length xs ≡ 8 →
+    all ≡ zip_with (λ x y. x / 2 ^ (y % 32)) xs (replicate 8 by) → get_or all k 0 ≡ shr by (get_or xs k 0)
+shifted by k xs all small size is =
+    let same : by % 32 ≡ by = omega in
+    let none : 0 / 2 ^ (by % 32) ≡ 0 = zero-div (2 ^ (by % 32)) in
+    ap (λ it. get_or it k 0) is ∙ lane_of_splat (λ x y. x / 2 ^ (y % 32)) by none xs 8 k size
+    ∙ ap (λ n. get_or xs k 0 / 2 ^ n) same
+
+pub words-impl-Word-for-Lanes-shift-returns {𝓁} : words-impl-Word-for-Lanes-shift-returns-goal {𝓁}
+words-impl-Word-for-Lanes-shift-returns known k below =
+    shifted known.args.by k known.args.self known.shr.result known.requires known.ranges.self-length
+      known.shr.ensures.value
+
+pub words-impl-Word-for-Lanes-turn-returns {𝓁} : words-impl-Word-for-Lanes-turn-returns-goal {𝓁}
+words-impl-Word-for-Lanes-turn-returns known k below =
+    let xs = known.args.self in
+    let by = known.args.by in
+    let back = known.wrapping_sub.result in
+    let x : ℕ = get_or xs k 0 in
+    let rest : back ≡ 32 - by = known.wrapping_sub.ensures.exact (omega only known.requires.1) in
+    let same : back % 32 ≡ 32 - by = omega only (rest, known.requires.0, known.requires.1) in
+    let none : 0 * 2 ^ (back % 32) % 2 ^ 32 ≡ 0 = ap (λ n. n % 2 ^ 32) (zero-mul (2 ^ (back % 32))) in
+    both bit_or refl k known.shr.result known.shl.result known.bitor.result known.shr.range-length known.shl.range-length
+      known.bitor.ensures.value
+    ∙ ap (λ a. bit_or a (get_or known.shl.result k 0))
+      (shifted by k xs known.shr.result known.requires.1 known.ranges.self-length known.shr.ensures.value)
+    ∙ ap (bit_or (x / 2 ^ by))
+      (ap (λ it. get_or it k 0) known.shl.ensures.value
+        ∙ lane_of_splat (λ x y. x * 2 ^ (y % 32) % 2 ^ 32) back none xs 8 k known.ranges.self-length
+        ∙ ap (λ n. x * 2 ^ n % 2 ^ 32) same)

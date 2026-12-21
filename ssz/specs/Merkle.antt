@@ -1,0 +1,63 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Merkleization, as `ssz/simple-serialize.md` in Ethereum's consensus-specs v1.6.0-beta.0 defines it, and Merkle
+-- proofs, as its `ssz/merkle-proofs.md` does. `hash` is SHA-256.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
+from Rattle.sha256.specs.Fips use sha256
+from Rattle.ssz.specs.Serialize use little
+from native.Bool use eqb
+from native.List use drop, get_or, length, replicate, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- 32 bytes of zeros
+abbrev pub zero_chunk : List ℕ
+zero_chunk = replicate 32 0
+
+-- A place past the end holds a virtual zero chunk.
+abbrev pub chunk_at : List (List ℕ) → ℕ → List ℕ
+chunk_at chunks i = get_or chunks i zero_chunk
+
+-- `hash(a + b)`
+abbrev pub both : List ℕ → List ℕ → List ℕ
+both left right = sha256 (left ++ right)
+
+-- `2 ** depth == next_pow_of_two(limit)`
+abbrev pub IsDepth : ℕ → ℕ → Type 0
+IsDepth depth limit = (limit ≤ 2 ^ depth) × ((less : ℕ) → limit ≤ 2 ^ less → depth ≤ less)
+
+-- The root of a full binary tree with `2 ** depth` leaves
+abbrev pub tree_root : ℕ → List (List ℕ) → List ℕ
+tree_root zero leaves = chunk_at leaves 0
+tree_root (suc depth) leaves =
+    both (tree_root depth (take (2 ^ depth) leaves)) (tree_root depth (drop (2 ^ depth) leaves))
+
+-- `merkleize(chunks, limit)`, where `2 ** depth == next_pow_of_two(limit)`: the chunks are padded with zero chunks to
+-- that many. Without a limit, it is the number of chunks.
+abbrev pub merkleize : ℕ → List (List ℕ) → List ℕ
+merkleize depth chunks = tree_root depth (chunks ++ replicate (2 ^ depth - length chunks) zero_chunk)
+
+-- `mix_in_length(root, length)`: the hash of the root and of `length` as a `uint256`
+abbrev pub mix_in_length : List ℕ → ℕ → List ℕ
+mix_in_length root length = both root (little 32 length)
+
+-- All chunks, one after the other
+abbrev pub bytes_in : List (List ℕ) → List ℕ
+bytes_in [] = []
+bytes_in (chunk ∷ chunks) = chunk ++ bytes_in chunks
+
+-- `pack(bytes)`: right-padded with zeros to a multiple of 32 bytes. Each chunk has 32 bytes by its type.
+abbrev pub IsPacked : List ℕ → List (List ℕ) → Type 0
+IsPacked bytes chunks = bytes_in chunks ≡ bytes ++ replicate ((32 - length bytes % 32) % 32) 0
+
+-- One step of `calculate_merkle_root`, where `index` counts the nodes of the row
+abbrev pub step : (node sibling : List ℕ) (index : ℕ) → List ℕ
+step node sibling index = cond (eqb (index % 2) 1) (both sibling node) (both node sibling)
+
+-- `calculate_merkle_root(leaf, branch, index)`
+abbrev pub climb : (leaf : List ℕ) (branch : List (List ℕ)) (index : ℕ) → List ℕ
+climb leaf [] index = leaf
+climb leaf (sibling ∷ branch) index = climb (step leaf sibling index) branch (index / 2)

@@ -1,0 +1,18 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- One level of a hash tree.
+
+from Prim.Native.Nat use ℕ
+from Rattle.sha256.specs.Fips use sha256
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- The hash of two nodes, one after the other
+abbrev pub joined : List ℕ → List ℕ → List ℕ
+joined left right = sha256 (left ++ right)
+
+-- The parents of a row of nodes. `spare` stands in for the last one's sibling, if that is missing.
+abbrev pub parents : List (List ℕ) → List ℕ → List (List ℕ)
+parents [] spare = []
+parents (last ∷ []) spare = [ joined last spare ]
+parents (left ∷ right ∷ rest) spare = joined left right ∷ parents rest spare

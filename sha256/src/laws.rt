@@ -1,0 +1,157 @@
+// Copyright 2026 The ethereum_ssz-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The contracts. A `.rs` file can't hold one, but a trait's clauses bind every impl, also one in a `.rs`
+// file. So the traits are declared here for the builds with proofs, and once more without clauses in
+// `cargo/laws.rs` for Cargo.
+
+use crate::words::Lanes;
+
+ghost { from native.List use get_or };
+
+/// What the lanes of a value hold.
+pub trait Side {
+    ghost lanes: { ℕ };
+    /// The word in lane `k`.
+    ghost at: { Self → ℕ → ℕ };
+}
+
+/// A 32-bit word, or several side by side.
+pub trait Word: Side + Copy {
+    fn all(value: u32) -> Self
+        ensures { (k : ℕ) → k < Self-Side.lanes → Self-Side.at result k ≡ value };
+
+    fn plus(self, other: Self) -> Self
+        ensures {
+            (k : ℕ) → k < Self-Side.lanes →
+                Self-Side.at result k ≡ specs.add (Self-Side.at self k) (Self-Side.at other k)
+        };
+
+    fn differ(self, other: Self) -> Self
+        ensures {
+            (k : ℕ) → k < Self-Side.lanes →
+                Self-Side.at result k ≡ bit_xor (Self-Side.at self k) (Self-Side.at other k)
+        };
+
+    /// The bits of `b` where `self` has a one, and of `c` elsewhere.
+    fn choose(self, b: Self, c: Self) -> Self
+        ensures {
+            (k : ℕ) → k < Self-Side.lanes →
+                Self-Side.at result k ≡ specs.ch (Self-Side.at self k) (Self-Side.at b k) (Self-Side.at c k)
+        };
+
+    /// The bits that two of the three have.
+    fn most(self, b: Self, c: Self) -> Self
+        ensures {
+            (k : ℕ) → k < Self-Side.lanes →
+                Self-Side.at result k ≡ specs.maj (Self-Side.at self k) (Self-Side.at b k) (Self-Side.at c k)
+        };
+
+    /// Shifts to the right.
+    fn shift(self, by: u32) -> Self
+        requires { by < 32 }
+        ensures { (k : ℕ) → k < Self-Side.lanes → Self-Side.at result k ≡ specs.shr by (Self-Side.at self k) };
+
+    /// Turns to the right.
+    fn turn(self, by: u32) -> Self
+        requires { (0 < by) × (by < 32) }
+        ensures { (k : ℕ) → k < Self-Side.lanes → Self-Side.at result k ≡ specs.rotr by (Self-Side.at self k) };
+}
+
+impl Side for u32 {
+    ghost lanes = { 1 };
+    ghost at = { λ word _. word };
+}
+
+impl Side for Lanes {
+    ghost lanes = { 8 };
+    ghost at = { λ words k. get_or words k 0 };
+}
+
+/// The compression function, for each lane.
+pub trait Compression<W: Word> {
+    fn big_sigma0(x: W) -> W
+        ensures { (k : ℕ) → k < W-Side.lanes → W-Side.at result k ≡ specs.big_sigma0 (W-Side.at x k) };
+
+    fn big_sigma1(x: W) -> W
+        ensures { (k : ℕ) → k < W-Side.lanes → W-Side.at result k ≡ specs.big_sigma1 (W-Side.at x k) };
+
+    fn small_sigma0(x: W) -> W
+        ensures { (k : ℕ) → k < W-Side.lanes → W-Side.at result k ≡ specs.small_sigma0 (W-Side.at x k) };
+
+    fn small_sigma1(x: W) -> W
+        ensures { (k : ℕ) → k < W-Side.lanes → W-Side.at result k ≡ specs.small_sigma1 (W-Side.at x k) };
+
+    /// The message schedule with the round constants added, from the 16 words of a block.
+    fn schedule(words: &[W; 16]) -> [W; 64]
+        ensures {
+            (k : ℕ) → k < W-Side.lanes → (m : List ℕ) →
+                specs.row W-Side.at k words.now ≡ specs.schedule 16 m →
+                specs.row W-Side.at k result ≡ specs.keyed m
+        };
+
+    /// One round. Of the eight variables, only the new values of `d` and `h` aren't just moved.
+    fn round(vars: (W, W, W, W), more: (W, W, W, W), w: W) -> (W, W)
+        ensures {
+            (k : ℕ) → k < W-Side.lanes → (key word : ℕ) → W-Side.at w k ≡ specs.add word key →
+                [ W-Side.at result.1 k, W-Side.at vars.0 k, W-Side.at vars.1 k, W-Side.at vars.2 k,
+                    W-Side.at result.0 k, W-Side.at more.0 k, W-Side.at more.1 k, W-Side.at more.2 k ]
+                ≡ specs.round
+                    [ W-Side.at vars.0 k, W-Side.at vars.1 k, W-Side.at vars.2 k, W-Side.at vars.3 k,
+                        W-Side.at more.0 k, W-Side.at more.1 k, W-Side.at more.2 k, W-Side.at more.3 k ]
+                    key word
+        };
+
+    /// The next hash value, from a schedule with the constants added.
+    fn compress(state: &mut [W; 8], w: &[W; 64])
+        ensures {
+            (k : ℕ) → k < W-Side.lanes → (m : List ℕ) → specs.row W-Side.at k w.now ≡ specs.keyed m →
+                specs.row W-Side.at k state.new ≡ specs.compress (specs.row W-Side.at k state.old) m
+        };
+}
+
+/// Between bytes and words.
+pub trait Digests {
+    /// Word `i` of a node.
+    fn word(node: &[u8; 32], i: usize) -> u32
+        requires { i < 8 }
+        ensures { result ≡ specs.word_at node.now i };
+
+    fn digest(state: &[u32; 8]) -> [u8; 32]
+        ensures { result ≡ specs.bytes_of state.now };
+
+    /// Word `i` of each of eight pairs of nodes.
+    fn load(nodes: &[[u8; 32]; 16], i: usize) -> Lanes
+        requires { i < 16 }
+        ensures {
+            (k : ℕ) → k < 8 →
+                get_or result k 0 ≡ specs.word_at (get_or nodes.now (2 * k) [] ++ get_or nodes.now (2 * k + 1) []) i
+        };
+
+    /// The same words in every lane.
+    fn spread<const N: usize>(words: &[u32; N]) -> [Lanes; N]
+        ensures { (k : ℕ) → k < 8 → specs.row (λ words k. get_or words k 0) k result ≡ words.now };
+
+    /// The digest in each lane.
+    fn unload(state: &[Lanes; 8]) -> [[u8; 32]; 8]
+        ensures {
+            (k : ℕ) → k < 8 →
+                get_or result k [] ≡ specs.bytes_of (specs.row (λ words k. get_or words k 0) k state.now)
+        };
+}
+
+/// What this crate is for.
+pub trait Hashing {
+    /// The hash of two nodes of a tree, one after the other.
+    fn pair(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32]
+        ensures { result ≡ specs.sha256 (left.now ++ right.now) };
+
+    /// The hashes of eight pairs: of the first two nodes, the next two, and so on.
+    fn pairs(nodes: &[[u8; 32]; 16]) -> [[u8; 32]; 8]
+        ensures { result ≡ specs.parents nodes.now [] };
+
+    /// Adds the parents of a tree's level to `above`. If the level has an odd number of nodes, `spare` is the
+    /// last one's sibling.
+    fn level(below: &[[u8; 32]], spare: &[u8; 32], above: &mut Vec<[u8; 32]>)
+        ensures { above.new ≡ above.old ++ specs.parents below.now spare.now };
+}

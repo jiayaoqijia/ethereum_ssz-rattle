@@ -1,0 +1,365 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of `lists.rs`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lists ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ssz.crate.needs use
+    lists-impl-Decode-for-Vec-T-from_ssz_bytes-loop-i-preserved-goal,
+    lists-impl-Decode-for-Vec-T-from_ssz_bytes-loop-rest-preserved-goal,
+    lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-else-split_at_checked-goal,
+    lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-goal,
+    lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-body-goal,
+    lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-from_ssz_bytes-2-goal,
+    lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-from_ssz_bytes-goal,
+    lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-offsets-goal,
+    lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-then-is_empty-goal,
+    lists-impl-Encode-for-Vec-T-ssz_append-loop-item-init-goal,
+    lists-impl-Encode-for-Vec-T-ssz_append-loop-value-init-goal,
+    lists-impl-Encode-for-Vec-T-ssz_bytes_len-loop-item-init-goal
+from Rattle.ssz.crate.proofs.Listed use
+    Picks, Reads, bodies-short, both, flat, heads, length-bodies, picks-done, picks-refused,
+    picks-start, picks-step, reads-done, reads-refused, reads-start, reads-step, serial-empty, serial-fixed,
+    serial-variable, variable-complete, variable-sound, weigh, weigh-fixed, weigh-four, weigh-variable, width-is
+from Rattle.ssz.specs use
+    Each, HasTable, IsTable, bodies, is_positive, is_some, number, serialize_all, table
+from Rattle.ssz.specs.Lemmas.Slots use each_byte
+from RattleGenerated.Prelude use
+    Ok, Result, Some, drop, false, inl, inr, length, refl, take, true, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+same_ok : {A E : Type 0} (x y : A) → ◌≡◌ {A = Result A E} (Ok x) (Ok y) → x ≡ y
+same_ok x y is = cc
+
+length-zero : (l : List ℕ) → length l ≡ 0 → l ≡ []
+length-zero [] is = refl
+length-zero (x ∷ l) is = absurd (omega is)
+
+pub lists-impl-Encode-for-Vec-T-ssz_bytes_len-loop-item-init {𝓁} : lists-impl-Encode-for-Vec-T-ssz_bytes_len-loop-item-init-goal {𝓁}
+lists-impl-Encode-for-Vec-T-ssz_bytes_len-loop-item-init generics known yes_known good small =
+    elim known.if-is_ssz_fixed_len.branch [
+      inl way ↦
+        grind (weigh-fixed generics.T-Meaning.serial generics.T-Meaning.size known.args.self.now)
+    | inr way ↦
+        grind (weigh-variable generics.T-Meaning.serial generics.T-Meaning.size known.args.self.now) ]
+
+pub lists-impl-Encode-for-Vec-T-ssz_append-loop-item-init {𝓁} : lists-impl-Encode-for-Vec-T-ssz_append-loop-item-init-goal {𝓁}
+lists-impl-Encode-for-Vec-T-ssz_append-loop-item-init generics known yes_known good small =
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let all = known.args.self.now in
+    let same : known.into_iter.result ≡ all = grind_qf only (known.into_iter.ensures.value) in
+    let variable : is_some size ≡ false =
+      grind_qf only (known.is_ssz_fixed_len.ensures.value yes_known, known.if-not-is_ssz_fixed_len.is) in
+    let weight = weigh-variable f size all variable in
+    let four = weigh-four f all in
+    let start : known.saturating_mul-start.result ≡ 4 * length all =
+      grind only (known.saturating_mul-start.ensures.value, known.len.ensures.value, weight, four, small,
+        known.target-width, known.wide_words.address_space) in
+      (subst (Each generics.T-Meaning.valid) (sym same) good,
+        ap (λ l. known.args.buf.old ++ heads f known.saturating_mul-start.result l) same
+        ∙ ap (λ n. known.args.buf.old ++ heads f n all) start,
+        ap (λ l. known.saturating_mul-start.result + weigh f 0 l) same ∙ omega (start, weight, four))
+
+pub lists-impl-Encode-for-Vec-T-ssz_append-loop-value-init {𝓁} : lists-impl-Encode-for-Vec-T-ssz_append-loop-value-init-goal {𝓁}
+lists-impl-Encode-for-Vec-T-ssz_append-loop-value-init generics known yes_known good small =
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let all = known.args.self.now in
+    let same : known.into_iter-2.result ≡ all = grind_qf only (known.into_iter-2.ensures.value) in
+      elim known.if-not-is_ssz_fixed_len.branch [
+        inl way ↦
+          let variable : is_some size ≡ false =
+            grind_qf only (known.is_ssz_fixed_len.ensures.value yes_known, way.if-not-is_ssz_fixed_len.is) in
+          let weight = weigh-variable f size all variable in
+          let ended = way.loop-item.invariant yes_known good small in
+          let none_left : way.loop-item.item-iterator ≡ [] = grind_qf only (way.next.ensures.value, way.in-None.is) in
+            (subst (Each generics.T-Meaning.valid) (sym same) good,
+              subst (λ l. weigh f 0 l ≤ length (serialize_all size f all)) (sym same)
+                (omega (weight, weigh-four f all)),
+              ap (λ l. l ++ flat f known.into_iter-2.result)
+                (way.buf-is ∙ sym (append-nil way.loop-item.buf)
+                  ∙ ap (λ l. way.loop-item.buf ++ heads f way.loop-item.start l) (sym none_left) ∙ ended.1)
+              ∙ ap (λ l. (known.args.buf.old ++ heads f (4 * length all) all) ++ flat f l) same
+              ∙ append_assoc known.args.buf.old (heads f (4 * length all) all) (flat f all)
+              ∙ ap (λ l. known.args.buf.old ++ l) (sym (serial-variable f size all variable)))
+      | inr way ↦
+          let fixed : is_some size ≡ true =
+            grind_qf only (known.is_ssz_fixed_len.ensures.value yes_known, way.if-not-is_ssz_fixed_len.is) in
+            (subst (Each generics.T-Meaning.valid) (sym same) good,
+              subst (λ l. weigh f 0 l ≤ length (serialize_all size f all)) (sym same)
+                (omega (weigh-fixed f size all fixed)),
+              ap (λ l. l ++ flat f known.into_iter-2.result) way.buf-is ∙ ap (λ l. known.args.buf.old ++ flat f l) same
+              ∙ ap (λ l. known.args.buf.old ++ l) (sym (serial-fixed f size all fixed))) ]
+
+pub lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-then-is_empty {𝓁} : lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-then-is_empty-goal {𝓁}
+lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-then-is_empty generics known =
+    let V = generics.T-Meaning.valid in
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let input = known.args.bytes.now in
+    let empty : input ≡ [] = length-zero input (grind only (known.is_empty.ensures.value, known.if-is_empty.is)) in
+    record {
+      only_encodings = λ is_known value is. 
+        let none_read : value ≡ [] = grind_qf only (is, known.new-values.ensures.value) in
+          (subst (Each V) (sym none_read) tt, empty ∙ ap (serialize_all size f) (sym none_read));
+      every_encoding = λ is_known whole each is small. 
+        let two = both generics.T-Meaning.known (is_positive size) is_known in
+        let none_written : whole ≡ [] =
+          serial-empty V f size two.1 (known.ssz_fixed_len-width.ensures.sized two.0) whole each (sym is ∙ empty) in
+          ap Ok (known.new-values.ensures.value ∙ sym none_written);
+    }
+
+pub lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-else-split_at_checked {𝓁} : lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-else-split_at_checked-goal {𝓁}
+lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-else-split_at_checked generics known =
+    let V = generics.T-Meaning.valid in
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let input = known.args.bytes.now in
+    record {
+      only_encodings = λ is_known value is. absurd (grind_qf only is);
+      every_encoding = λ is_known whole each is small. 
+        let two = both generics.T-Meaning.known (is_positive size) is_known in
+        let fixed : is_some size ≡ true =
+          grind_qf only (known.is_ssz_fixed_len.ensures.value two.0, known.if-is_ssz_fixed_len.is) in
+        let wide = width-is V f size known.ssz_fixed_len-width.result fixed
+          (known.ssz_fixed_len-width.ensures.value two.0) (known.ssz_fixed_len-width.ensures.sized two.0) in
+        let left : 1 ≤ length known.loop-rest.rest.now =
+          grind only (known.is_empty-then-is_ssz_fixed_len.ensures.value, known.loop-rest-test.is) in
+        let missing : known.ssz_fixed_len-width.result ≤ length known.loop-rest.rest.now → ⊥ =
+          grind_qf only (known.split_at_checked-front.ensures.value, known.in-None.is) in
+          absurd (reads-refused V f input known.loop-rest.values known.loop-rest.rest.now known.ssz_fixed_len-width.result
+            (known.loop-rest.invariant two.0) left wide (λ fits u good front short. missing fits) whole each
+            (is ∙ serial-fixed f size whole fixed) small);
+    }
+
+pub lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-from_ssz_bytes {𝓁} : lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-from_ssz_bytes-goal {𝓁}
+lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-from_ssz_bytes generics known =
+    let V = generics.T-Meaning.valid in
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let input = known.args.bytes.now in
+    record {
+      only_encodings = λ is_known value is. absurd (grind_qf only is);
+      every_encoding = λ is_known whole each is small. 
+        let two = both generics.T-Meaning.known (is_positive size) is_known in
+        let fixed : is_some size ≡ true =
+          grind_qf only (known.is_ssz_fixed_len.ensures.value two.0, known.if-is_ssz_fixed_len.is) in
+        let wide = width-is V f size known.ssz_fixed_len-width.result fixed
+          (known.ssz_fixed_len-width.ensures.value two.0) (known.ssz_fixed_len-width.ensures.sized two.0) in
+        let left : 1 ≤ length known.loop-rest.rest.now =
+          grind only (known.is_empty-then-is_ssz_fixed_len.ensures.value, known.loop-rest-test.is) in
+        let cut : known.in-Some.field-0.0.now ≡ take known.ssz_fixed_len-width.result known.loop-rest.rest.now =
+          grind_qf only (known.split_at_checked-front.ensures.value, known.in-Some.is) in
+          absurd (reads-refused V f input known.loop-rest.values known.loop-rest.rest.now known.ssz_fixed_len-width.result
+            (known.loop-rest.invariant two.0) left wide
+            (λ fits u good front short.
+              let accepted = known.from_ssz_bytes.ensures.every_encoding two.0 u good (cut ∙ front)
+                (subst (λ l. length l < 2 ^ 32) (sym cut) short) in
+                grind_qf only (accepted, known.in_err-from_ssz_bytes.is)) whole each
+            (is ∙ serial-fixed f size whole fixed) small);
+    }
+
+pub lists-impl-Decode-for-Vec-T-from_ssz_bytes-loop-rest-preserved {𝓁} : lists-impl-Decode-for-Vec-T-from_ssz_bytes-loop-rest-preserved-goal {𝓁}
+lists-impl-Decode-for-Vec-T-from_ssz_bytes-loop-rest-preserved generics known is_known =
+    let V = generics.T-Meaning.valid in
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let w = known.ssz_fixed_len-width.result in
+    let rest = known.loop-rest.rest.now in
+    let v = known.in_ok-from_ssz_bytes.field-0 in
+    let fixed : is_some size ≡ true =
+      grind_qf only (known.is_ssz_fixed_len.ensures.value is_known, known.if-is_ssz_fixed_len.is) in
+    let wide = width-is V f size w fixed (known.ssz_fixed_len-width.ensures.value is_known)
+      (known.ssz_fixed_len-width.ensures.sized is_known) in
+    let cut : (w ≤ length rest) × (known.in-Some.field-0.0.now ≡ take w rest) × (known.in-Some.field-0.1.now ≡ drop w rest) =
+      grind_qf only (known.split_at_checked-front.ensures.value, known.in-Some.is) in
+    let good = known.from_ssz_bytes.ensures.only_encodings is_known v known.in_ok-from_ssz_bytes.is in
+    let next : Reads V f known.args.bytes.now (known.loop-rest.values ++ [ v ]) (drop w rest) =
+      reads-step V f known.args.bytes.now known.loop-rest.values rest w v (known.loop-rest.invariant is_known)
+        (omega known.if-width-eq0.is) cut.0 wide good.0 (sym cut.1 ∙ good.1)
+        (λ u fine front short.
+          let accepted = known.from_ssz_bytes.ensures.every_encoding is_known u fine (cut.1 ∙ front)
+            (subst (λ l. length l < 2 ^ 32) (sym cut.1) short) in
+            same_ok v u (sym known.in_ok-from_ssz_bytes.is ∙ accepted)) in
+      subst (λ l. Reads V f known.args.bytes.now l known.in-Some.field-0.1.now) (sym known.push.ensures.value)
+        (subst (Reads V f known.args.bytes.now (known.loop-rest.values ++ [ v ])) (sym cut.2) next)
+
+pub lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-offsets {𝓁} : lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-offsets-goal {𝓁}
+lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-offsets generics known =
+    let V = generics.T-Meaning.valid in
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let input = known.args.bytes.now in
+    record {
+      only_encodings = λ is_known value is. absurd (grind_qf only is);
+      every_encoding = λ is_known whole each is small. 
+        let two = both generics.T-Meaning.known (is_positive size) is_known in
+        let variable : is_some size ≡ false =
+          grind_qf only (known.is_ssz_fixed_len.ensures.value two.0, known.if-is_ssz_fixed_len.is) in
+        let some_bytes : 1 ≤ length input = grind only (known.is_empty.ensures.value, known.if-is_empty.is) in
+        let n : ℕ = number (take 4 input) / 4 in
+        let table_is = variable-complete f size input whole variable some_bytes is small n refl in
+          absurd (grind_qf only (known.list_offsets-offsets.ensures.value, known.in_err-offsets.is, table_is));
+    }
+
+pub lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-body {𝓁} : lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-body-goal {𝓁}
+lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-body generics known =
+    let V = generics.T-Meaning.valid in
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let input = known.args.bytes.now in
+    record {
+      only_encodings = λ is_known value is. absurd (grind_qf only is);
+      every_encoding = λ is_known whole each is small. 
+        let two = both generics.T-Meaning.known (is_positive size) is_known in
+        let variable : is_some size ≡ false =
+          grind_qf only (known.is_ssz_fixed_len.ensures.value two.0, known.if-is_ssz_fixed_len.is) in
+        let some_bytes : 1 ≤ length input = grind only (known.is_empty.ensures.value, known.if-is_empty.is) in
+        let n : ℕ = number (take 4 input) / 4 in
+        let table_is = variable-complete f size input whole variable some_bytes is small n refl in
+        let found : (HasTable n input) × (1 ≤ n) × (known.in_ok-offsets.field-0.bytes.now ≡ input)
+            × (known.in_ok-offsets.field-0.starts ≡ table n input) =
+          grind_qf only (known.list_offsets-offsets.ensures.value, known.in_ok-offsets.is) in
+        let starts = known.in_ok-offsets.field-0.starts in
+        let good_table : IsTable (4 * n) starts (length known.in_ok-offsets.field-0.bytes.now) =
+          subst (λ l. IsTable (4 * n) l (length known.in_ok-offsets.field-0.bytes.now)) (sym found.3)
+            (subst (λ l. IsTable (4 * n) (table n input) (length l)) (sym found.2) found.0.1) in
+        let there : known.loop-i.i < length starts =
+          omega (known.loop-i-test.is, known.len.ensures.value) in
+          absurd (grind_qf only (known.body.ensures.value (4 * n) good_table, known.in_err-body.is, there));
+    }
+
+pub lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-from_ssz_bytes-2 {𝓁} : lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-from_ssz_bytes-2-goal {𝓁}
+lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-in_err-from_ssz_bytes-2 generics known =
+    let V = generics.T-Meaning.valid in
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let input = known.args.bytes.now in
+    record {
+      only_encodings = λ is_known value is. absurd (grind_qf only is);
+      every_encoding = λ is_known whole each is small. 
+        let two = both generics.T-Meaning.known (is_positive size) is_known in
+        let variable : is_some size ≡ false =
+          grind_qf only (known.is_ssz_fixed_len.ensures.value two.0, known.if-is_ssz_fixed_len.is) in
+        let some_bytes : 1 ≤ length input = grind only (known.is_empty.ensures.value, known.if-is_empty.is) in
+        let n : ℕ = number (take 4 input) / 4 in
+        let table_is = variable-complete f size input whole variable some_bytes is small n refl in
+        let found : (HasTable n input) × (1 ≤ n) × (known.in_ok-offsets.field-0.bytes.now ≡ input)
+            × (known.in_ok-offsets.field-0.starts ≡ table n input) =
+          grind_qf only (known.list_offsets-offsets.ensures.value, known.in_ok-offsets.is) in
+        let starts = known.in_ok-offsets.field-0.starts in
+        let good_table : IsTable (4 * n) starts (length known.in_ok-offsets.field-0.bytes.now) =
+          subst (λ l. IsTable (4 * n) l (length known.in_ok-offsets.field-0.bytes.now)) (sym found.3)
+            (subst (λ l. IsTable (4 * n) (table n input) (length l)) (sym found.2) found.0.1) in
+        let there : known.loop-i.i < length starts =
+          omega (known.loop-i-test.is, known.len.ensures.value) in
+        let bs = bodies starts input in
+        let as_written : bs ≡ map f whole = ap (λ l. bodies l input) found.3 ∙ table_is.3 in
+        let at : get_elem? bs known.loop-i.i ≡ Some known.in_ok-body.field-0.now =
+          ap (λ l. get_elem? (bodies starts l) known.loop-i.i) (sym found.2)
+          ∙ grind_qf only (known.body.ensures.value (4 * n) good_table, known.in_ok-body.is) in
+          absurd (picks-refused V f bs known.loop-i.values known.loop-i.i known.in_ok-body.field-0.now
+            (known.loop-i.invariant.1 two.0) at
+            (λ u good front short.
+              let accepted = known.from_ssz_bytes-else-is_ssz_fixed_len.ensures.every_encoding two.0 u good front short in
+                grind_qf only (accepted, known.in_err-from_ssz_bytes-2.is)) whole each as_written
+            (bodies-short starts input small));
+    }
+
+pub lists-impl-Decode-for-Vec-T-from_ssz_bytes-loop-i-preserved {𝓁} : lists-impl-Decode-for-Vec-T-from_ssz_bytes-loop-i-preserved-goal {𝓁}
+lists-impl-Decode-for-Vec-T-from_ssz_bytes-loop-i-preserved generics known =
+    let input = known.args.bytes.now in
+    let n : ℕ = number (take 4 input) / 4 in
+    let found : (HasTable n input) × (1 ≤ n) × (known.in_ok-offsets.field-0.bytes.now ≡ input)
+        × (known.in_ok-offsets.field-0.starts ≡ table n input) =
+          grind_qf only (known.list_offsets-offsets.ensures.value, known.in_ok-offsets.is) in
+    let starts = known.in_ok-offsets.field-0.starts in
+    let good_table : IsTable (4 * n) starts (length known.in_ok-offsets.field-0.bytes.now) =
+          subst (λ l. IsTable (4 * n) l (length known.in_ok-offsets.field-0.bytes.now)) (sym found.3)
+        (subst (λ l. IsTable (4 * n) (table n input) (length l)) (sym found.2) found.0.1) in
+    let there : known.loop-i.i < length starts =
+          omega (known.loop-i-test.is, known.len.ensures.value) in
+    let next : known.i.result ≡ known.loop-i.i + 1 = known.i.is in
+      (omega (there, next), λ is_known.
+        let V = generics.T-Meaning.valid in
+        let f = generics.T-Meaning.serial in
+        let v = known.in_ok-from_ssz_bytes-2.field-0 in
+        let bs = bodies starts input in
+        let at : get_elem? bs known.loop-i.i ≡ Some known.in_ok-body.field-0.now =
+          ap (λ l. get_elem? (bodies starts l) known.loop-i.i) (sym found.2)
+          ∙ grind_qf only (known.body.ensures.value (4 * n) good_table, known.in_ok-body.is) in
+        let good = known.from_ssz_bytes-else-is_ssz_fixed_len.ensures.only_encodings is_known v
+          known.in_ok-from_ssz_bytes-2.is in
+        let step : Picks V f bs (known.loop-i.values ++ [ v ]) (known.loop-i.i + 1) =
+          picks-step V f bs known.loop-i.values known.loop-i.i known.in_ok-body.field-0.now v
+            (known.loop-i.invariant.1 is_known) at good.0 good.1
+            (λ u fine front short.
+              let accepted = known.from_ssz_bytes-else-is_ssz_fixed_len.ensures.every_encoding is_known u fine front short in
+                same_ok v u (sym known.in_ok-from_ssz_bytes-2.is ∙ accepted)) in
+          subst (λ l. Picks V f bs l known.i.result) (sym known.push-else-is_ssz_fixed_len.ensures.value)
+            (subst (Picks V f bs (known.loop-i.values ++ [ v ])) (sym next) step))
+
+pub lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns {𝓁} : lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns-goal {𝓁}
+lists-impl-Decode-for-Vec-T-from_ssz_bytes-returns generics known =
+    let V = generics.T-Meaning.valid in
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let input = known.args.bytes.now in
+    let answer = known.if-is_ssz_fixed_len.values in
+    elim known.if-is_ssz_fixed_len.branch [
+      inl way ↦
+        let rest = way.loop-rest.rest.now in
+        let none_left : rest ≡ [] =
+          length-zero rest (grind only (way.is_empty-then-is_ssz_fixed_len.ensures.value, way.loop-rest-test.is)) in
+        let fixed : generics.T-Meaning.known ≡ true → is_some size ≡ true =
+          λ is_known. grind_qf only (known.is_ssz_fixed_len.ensures.value is_known, way.if-is_ssz_fixed_len.is) in
+        let done = λ (is_known : generics.T-Meaning.known ≡ true). reads-done V f input way.loop-rest.values rest known.ssz_fixed_len-width.result
+          (way.loop-rest.invariant is_known) none_left (omega way.if-width-eq0.is)
+          (width-is V f size known.ssz_fixed_len-width.result (fixed is_known)
+            (known.ssz_fixed_len-width.ensures.value is_known) (known.ssz_fixed_len-width.ensures.sized is_known)) in
+          record {
+            only_encodings = λ is_known value is.
+              let two = both generics.T-Meaning.known (is_positive size) is_known in
+              let same : way.loop-rest.values ≡ value = sym way.values-is ∙ same_ok answer value is in
+                (subst (Each V) same (way.loop-rest.invariant two.0).0,
+                  (done two.0).0 ∙ sym (serial-fixed f size way.loop-rest.values (fixed two.0))
+                  ∙ ap (serialize_all size f) same);
+            every_encoding = λ is_known whole each is small.
+              let two = both generics.T-Meaning.known (is_positive size) is_known in
+                ap Ok (way.values-is
+                  ∙ (done two.0).1 whole each (is ∙ serial-fixed f size whole (fixed two.0)) small);
+          }
+    | inr way ↦
+        let n : ℕ = number (take 4 input) / 4 in
+        let found : (HasTable n input) × (1 ≤ n) × (way.in_ok-offsets.field-0.bytes.now ≡ input)
+            × (way.in_ok-offsets.field-0.starts ≡ table n input) =
+          grind_qf only (way.list_offsets-offsets.ensures.value, way.in_ok-offsets.is) in
+        let starts = way.in_ok-offsets.field-0.starts in
+        let bs = bodies starts input in
+        let variable : generics.T-Meaning.known ≡ true → is_some size ≡ false =
+          λ is_known. grind_qf only (known.is_ssz_fixed_len.ensures.value is_known, way.if-is_ssz_fixed_len.is) in
+        let past : length bs ≤ way.loop-i.i =
+          omega (length-bodies starts input, way.len.ensures.value, way.loop-i-test.is) in
+        let done = λ (is_known : generics.T-Meaning.known ≡ true). picks-done V f bs way.loop-i.values way.loop-i.i (way.loop-i.invariant.1 is_known) past in
+          record {
+            only_encodings = λ is_known value is.
+              let two = both generics.T-Meaning.known (is_positive size) is_known in
+              let same : way.loop-i.values ≡ value = sym way.values-is ∙ same_ok answer value is in
+                (subst (Each V) same (way.loop-i.invariant.1 two.0).1,
+                  variable-sound f size input n way.loop-i.values (variable two.0)
+                    (each_byte input known.ranges.bytes-items) found.1 found.0
+                    (sym (ap (λ l. bodies l input) found.3) ∙ (done two.0).0)
+                  ∙ ap (serialize_all size f) same);
+            every_encoding = λ is_known whole each is small.
+              let two = both generics.T-Meaning.known (is_positive size) is_known in
+              let some_bytes : 1 ≤ length input = grind only (known.is_empty.ensures.value, known.if-is_empty.is) in
+              let table_is = variable-complete f size input whole (variable two.0) some_bytes is small n refl in
+                ap Ok (way.values-is
+                  ∙ (done two.0).1 whole each (ap (λ l. bodies l input) found.3 ∙ table_is.3)
+                    (bodies-short starts input small));
+          } ]

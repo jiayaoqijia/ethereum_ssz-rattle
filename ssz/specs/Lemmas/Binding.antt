@@ -1,0 +1,62 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What a Merkle proof is worth: two branches that lead from one place to one root have the same leaf, or they
+-- contain two messages with the same SHA-256 hash.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌
+from Rattle.sha256.specs.Fips use sha256
+from Rattle.ssz.specs.Merkle use both, climb, step
+from native.Bool use eqb
+from native.Decide use ℕ_discrete
+from native.List use drop, drop_left, length, length-append, take, take_left
+from std.Bool use cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use List, List-discrete, [], ◌++◌, ◌∷◌
+
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- Two messages with one hash
+abbrev pub Collision : Type 0
+Collision = (one : List ℕ) × (other : List ℕ) × (one ≡ other → ⊥) × (sha256 one ≡ sha256 other)
+
+halves : (a b c d : List ℕ) → length a ≡ length c → a ++ b ≡ c ++ d → (a ≡ c) × (b ≡ d)
+halves a b c d same whole =
+    (sym (take_left a b) ∙ ap₂ (λ n l. take n l) same whole ∙ take_left c d,
+      sym (drop_left a b) ∙ ap₂ (λ n l. drop n l) same whole ∙ drop_left c d)
+
+same_or_collision : (a b c d : List ℕ) → (a ++ b ≡ c ++ d → length a ≡ length c) → both a b ≡ both c d →
+    ((a ≡ c) × (b ≡ d)) ⊎ Collision
+same_or_collision a b c d sizes hashes = decide (List-discrete ℕ_discrete (a ++ b) (c ++ d))
+  where
+    decide : Dec (a ++ b ≡ c ++ d) → ((a ≡ c) × (b ≡ d)) ⊎ Collision
+    decide (yes same) = inl (halves a b c d (sizes same) same)
+    decide (no differ) = inr (a ++ b, c ++ d, differ, hashes)
+
+one_step : (a b s t : List ℕ) (index : ℕ) → length s ≡ length t → step a s index ≡ step b t index →
+    ((a ≡ b) × (s ≡ t)) ⊎ Collision
+one_step a b s t index size = by_side (eqb (index % 2) 1)
+  where
+    by_side : (odd : _) → cond odd (both s a) (both a s) ≡ cond odd (both t b) (both b t) → ((a ≡ b) × (s ≡ t)) ⊎ Collision
+    by_side true same =
+      elim (same_or_collision s a t b (λ _. size) same) [ inl it ↦ inl (it.1, it.0) | inr found ↦ inr found ]
+    by_side false same = same_or_collision a s b t (λ whole. omega (ap length whole, length-append a s, length-append b t, size)) same
+
+-- The nodes of a branch have 32 bytes each. All that counts here is that they have the same length in both.
+abbrev pub SameSizes : List (List ℕ) → List (List ℕ) → Type 0
+SameSizes [] [] = Unit {0}
+SameSizes (s ∷ one) (t ∷ other) = (length s ≡ length t) × SameSizes one other
+SameSizes _ _ = ⊥
+
+pub binding : (a b : List ℕ) (one other : List (List ℕ)) (index : ℕ) → SameSizes one other →
+    climb a one index ≡ climb b other index → ((a ≡ b) × (one ≡ other)) ⊎ Collision
+binding a b [] [] index _ same = inl (same, refl)
+binding a b [] (t ∷ other) index never same = absurd never
+binding a b (s ∷ one) [] index never same = absurd never
+binding a b (s ∷ one) (t ∷ other) index sizes same =
+    elim (binding (step a s index) (step b t index) one other (index / 2) sizes.1 same) [
+      | inl rest ↦
+        elim (one_step a b s t index sizes.0 rest.0) [
+          | inl it ↦ inl (it.0, ap₂ (λ x l. x ∷ l) it.1 rest.1)
+          | inr found ↦ inr found ]
+      | inr found ↦ inr found ]

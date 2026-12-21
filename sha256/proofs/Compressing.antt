@@ -1,0 +1,281 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of `compress.rs`: the schedule and the rounds, in each lane.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Compressing ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.sha256.crate.needs use
+    compress-impl-Compression-W-for-Sha256-big_sigma0-returns-goal,
+    compress-impl-Compression-W-for-Sha256-big_sigma1-returns-goal,
+    compress-impl-Compression-W-for-Sha256-small_sigma0-returns-goal,
+    compress-impl-Compression-W-for-Sha256-small_sigma1-returns-goal,
+    compress-impl-Compression-W-for-Sha256-schedule-loop-i-init-goal,
+    compress-impl-Compression-W-for-Sha256-schedule-loop-i-preserved-goal,
+    compress-impl-Compression-W-for-Sha256-schedule-loop-i-2-preserved-goal,
+    compress-impl-Compression-W-for-Sha256-schedule-loop-i-3-init-goal,
+    compress-impl-Compression-W-for-Sha256-schedule-loop-i-3-preserved-goal,
+    compress-impl-Compression-W-for-Sha256-schedule-returns-goal,
+    compress-impl-Compression-W-for-Sha256-round-returns-goal,
+    compress-impl-Compression-W-for-Sha256-compress-loop-i-init-goal,
+    compress-impl-Compression-W-for-Sha256-compress-loop-i-preserved-goal,
+    compress-impl-Compression-W-for-Sha256-compress-returns-goal
+from Rattle.sha256.crate.proofs.Rows use
+    Eight, KeyedTo, all-keyed, all-loaded, at-keyed, at-row, eight, keyed-next, length-row, next-expanded, next-loaded,
+    row-set
+from Rattle.sha256.specs.Fips use
+    add, big_sigma0, big_sigma1, ch, compress, k256, maj, rotr, round, rounds, schedule, shr, small_sigma0,
+    small_sigma1, sums
+from Rattle.sha256.specs.Internal use keyed, row
+from native.List use get_elem?, get_or, length, set, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The sigma functions
+
+three : {a b c ab x y z all : ℕ} → a ≡ x → b ≡ y → ab ≡ bit_xor a b → c ≡ z → all ≡ bit_xor ab c →
+    all ≡ bit_xor (bit_xor x y) z
+three is_a is_b is_ab is_c is = cc
+
+pub compress-impl-Compression-W-for-Sha256-big_sigma0-returns {𝓁} : compress-impl-Compression-W-for-Sha256-big_sigma0-returns-goal {𝓁}
+unfolding big_sigma0
+compress-impl-Compression-W-for-Sha256-big_sigma0-returns g known k below =
+    three (known.turn.ensures.value k below) (known.turn-2.ensures.value k below) (known.differ.ensures.value k below)
+      (known.turn-3.ensures.value k below) (known.differ-2.ensures.value k below)
+
+pub compress-impl-Compression-W-for-Sha256-big_sigma1-returns {𝓁} : compress-impl-Compression-W-for-Sha256-big_sigma1-returns-goal {𝓁}
+unfolding big_sigma1
+compress-impl-Compression-W-for-Sha256-big_sigma1-returns g known k below =
+    three (known.turn.ensures.value k below) (known.turn-2.ensures.value k below) (known.differ.ensures.value k below)
+      (known.turn-3.ensures.value k below) (known.differ-2.ensures.value k below)
+
+pub compress-impl-Compression-W-for-Sha256-small_sigma0-returns {𝓁} : compress-impl-Compression-W-for-Sha256-small_sigma0-returns-goal {𝓁}
+unfolding small_sigma0
+compress-impl-Compression-W-for-Sha256-small_sigma0-returns g known k below =
+    three (known.turn.ensures.value k below) (known.turn-2.ensures.value k below) (known.differ.ensures.value k below)
+      (known.shift.ensures.value k below) (known.differ-2.ensures.value k below)
+
+pub compress-impl-Compression-W-for-Sha256-small_sigma1-returns {𝓁} : compress-impl-Compression-W-for-Sha256-small_sigma1-returns-goal {𝓁}
+unfolding small_sigma1
+compress-impl-Compression-W-for-Sha256-small_sigma1-returns g known k below =
+    three (known.turn.ensures.value k below) (known.turn-2.ensures.value k below) (known.differ.ensures.value k below)
+      (known.shift.ensures.value k below) (known.differ-2.ensures.value k below)
+
+-- ---- The schedule
+
+read : (l : List ℕ) (i x : ℕ) → get_elem? l i ≡ some x → get_or l i 0 ≡ x
+read [] i x is = absurd cc
+read (y ∷ l) zero x is = cc
+read (y ∷ l) (suc i) x is = read l i x is
+
+pub compress-impl-Compression-W-for-Sha256-schedule-loop-i-init {𝓁} : compress-impl-Compression-W-for-Sha256-schedule-loop-i-init-goal {𝓁}
+unfolding schedule
+compress-impl-Compression-W-for-Sha256-schedule-loop-i-init g known = (omega, λ k below m are. refl)
+
+pub compress-impl-Compression-W-for-Sha256-schedule-loop-i-preserved {𝓁} : compress-impl-Compression-W-for-Sha256-schedule-loop-i-preserved-goal {𝓁}
+compress-impl-Compression-W-for-Sha256-schedule-loop-i-preserved g known =
+    let i = known.loop-i.i in
+    let w = known.loop-i.w in
+    let next : suc i ≡ known.i.result = omega only known.i.is in
+    (omega only (known.loop-i-test.is, next),
+      λ k below m are.
+        let at = g.W-Side.at in
+        ap (λ n. take n (row at k (set w i known.element-words.value))) (sym next)
+        ∙ ap (take (suc i)) (row-set at k w i known.element-words.value)
+        ∙ next-loaded (row at k w) (row at k known.args.words.now) m i (at known.element-words.value k)
+          (omega (length-row at k w, known.ranges-loop-i.w-length, known.loop-i-test.is)) known.loop-i-test.is
+          (known.loop-i.invariant.1 k below m are) are
+          (at-row at k known.args.words.now i known.element-words.value known.element-words.is)
+        ∙ ap (λ n. schedule n m) next)
+
+pub compress-impl-Compression-W-for-Sha256-schedule-loop-i-2-preserved {𝓁} : compress-impl-Compression-W-for-Sha256-schedule-loop-i-2-preserved-goal {𝓁}
+compress-impl-Compression-W-for-Sha256-schedule-loop-i-2-preserved g known =
+    let i = known.loop-i-2.i in
+    let w = known.loop-i-2.w in
+    let next : suc i ≡ known.i.result = omega only known.i.is in
+    (omega only (known.loop-i-2.invariant.0, next), omega only (known.loop-i-2-test.is, next),
+      λ k below m are.
+        let at = g.W-Side.at in
+        let is : at known.plus-w.result k
+            ≡ add (add (add (small_sigma1 (get_or (row at k w) (i - 2) 0)) (get_or (row at k w) (i - 7) 0))
+                (small_sigma0 (get_or (row at k w) (i - 15) 0)))
+              (get_or (row at k w) (i - 16) 0) =
+          rw (at-row at k w (i - 2) known.element-w.value known.element-w.is,
+            at-row at k w (i - 7) known.element-w-2.value known.element-w-2.is,
+            at-row at k w (i - 15) known.element-w-3.value known.element-w-3.is,
+            at-row at k w (i - 16) known.element-w-4.value known.element-w-4.is)
+            (known.plus-w.ensures.value k below
+              ∙ ap (λ y. add y (at known.element-w-4.value k))
+                (known.plus.ensures.value k below
+                  ∙ ap (λ y. add y (at known.small_sigma0-far.result k))
+                    (known.plus-near.ensures.value k below
+                      ∙ ap (λ y. add y (at known.element-w-2.value k)) (known.small_sigma1.ensures.value k below))
+                  ∙ ap (add (add (small_sigma1 (at known.element-w.value k)) (at known.element-w-2.value k)))
+                    (known.small_sigma0-far.ensures.value k below))) in
+        ap (λ n. take n (row at k (set w i known.plus-w.result))) (sym next)
+        ∙ ap (take (suc i)) (row-set at k w i known.plus-w.result)
+        ∙ next-expanded (row at k w) m i (at known.plus-w.result k)
+          (omega (length-row at k w, known.ranges-loop-i-2.w-length, known.loop-i-2-test.is)) known.loop-i-2.invariant.0
+          (known.loop-i-2.invariant.2 k below m are) is
+        ∙ ap (λ n. schedule n m) next)
+
+pub compress-impl-Compression-W-for-Sha256-schedule-loop-i-3-init {𝓁} : compress-impl-Compression-W-for-Sha256-schedule-loop-i-3-init-goal {𝓁}
+compress-impl-Compression-W-for-Sha256-schedule-loop-i-3-init g known =
+    let done : known.loop-i-2.i ≡ 64 = omega only (known.loop-i-2-test.is, known.loop-i-2.invariant.1) in
+    (omega, λ k below m are.
+      let at = g.W-Side.at in
+      let w = known.loop-i-2.w in
+      all-loaded (row at k w) m (length-row at k w ∙ known.ranges-loop-i-2.w-length)
+        (ap (λ n. take n (row at k w)) (sym done) ∙ known.loop-i-2.invariant.2 k below m are
+          ∙ ap (λ n. schedule n m) done))
+
+pub compress-impl-Compression-W-for-Sha256-schedule-loop-i-3-preserved {𝓁} : compress-impl-Compression-W-for-Sha256-schedule-loop-i-3-preserved-goal {𝓁}
+unfolding k256
+compress-impl-Compression-W-for-Sha256-schedule-loop-i-3-preserved g known =
+    let i = known.loop-i-3.i in
+    let w = known.loop-i-3.w in
+    let next : suc i ≡ known.i.result = omega only known.i.is in
+    (omega only (known.loop-i-3-test.is, next),
+      λ k below m are.
+        let at = g.W-Side.at in
+        let key : get_or k256 i 0 ≡ known.element-value.value = read k256 i known.element-value.value known.element-value.is in
+        let is : at known.plus-w-2.result k ≡ add (get_or (row at k w) i 0) (get_or k256 i 0) =
+          rw (at-row at k w i known.element-w.value known.element-w.is, key)
+            (known.plus-w-2.ensures.value k below
+              ∙ ap (add (at known.element-w.value k)) (known.all-2.ensures.value k below)) in
+        subst (λ l. KeyedTo known.i.result m l) (sym (row-set at k w i known.plus-w-2.result))
+          (subst (λ n. KeyedTo n m (set (row at k w) i (at known.plus-w-2.result k))) next
+            (keyed-next (row at k w) m i (at known.plus-w-2.result k)
+              (omega (length-row at k w, known.ranges-loop-i-3.w-length, known.loop-i-3-test.is))
+              (known.loop-i-3.invariant.1 k below m are) is)))
+
+pub compress-impl-Compression-W-for-Sha256-schedule-returns {𝓁} : compress-impl-Compression-W-for-Sha256-schedule-returns-goal {𝓁}
+compress-impl-Compression-W-for-Sha256-schedule-returns g known k below m are =
+    let done : known.loop-i-3.i ≡ 64 = omega only (known.loop-i-3-test.is, known.loop-i-3.invariant.0) in
+    let at = g.W-Side.at in
+    let w = known.loop-i-3.w in
+    all-keyed (row at k w) m (length-row at k w ∙ known.ranges-loop-i-3.w-length)
+      (subst (λ n. KeyedTo n m (row at k w)) done (known.loop-i-3.invariant.1 k below m are))
+
+-- ---- A round
+
+-- The code adds the word and the constant in one step.
+together : (x word key : ℕ) → add x (add word key) ≡ add (add x key) word
+together x word key = omega
+
+turned : {a b c d e f g h key word w s1 hs p2 t s0 m s d2 h2 : ℕ} → w ≡ add word key → s1 ≡ big_sigma1 e →
+    hs ≡ add h s1 → (choice : ℕ) → choice ≡ ch e f g → p2 ≡ add hs choice → t ≡ add p2 w → s0 ≡ big_sigma0 a →
+    m ≡ maj a b c → s ≡ add s0 m → d2 ≡ add d t → h2 ≡ add t s →
+    [ h2, a, b, c, d2, e, f, g ] ≡ round [ a, b, c, d, e, f, g, h ] key word
+unfolding round
+turned {a} {b} {c} {d} {e} {f} {g} {h} {key} {word} {w} {s1} {hs} {p2} {t} {s0} {m} {s} {d2} {h2} is_w is_s1 is_hs
+    choice is_choice is_p2 is_t is_s0 is_m is_s is_d2 is_h2 =
+    let base : p2 ≡ add (add h (big_sigma1 e)) (ch e f g) = cc in
+    let first : t ≡ add (add (add (add h (big_sigma1 e)) (ch e f g)) key) word =
+      is_t ∙ ap (add p2) is_w ∙ together p2 word key ∙ ap (λ y. add (add y key) word) base in
+    let second : s ≡ add (big_sigma0 a) (maj a b c) = cc in
+    cc
+
+pub compress-impl-Compression-W-for-Sha256-round-returns {𝓁} : compress-impl-Compression-W-for-Sha256-round-returns-goal {𝓁}
+compress-impl-Compression-W-for-Sha256-round-returns g known k below key word is =
+    turned is (known.big_sigma1.ensures.value k below) (known.plus.ensures.value k below) (g.W-Side.at known.choose.result k)
+      (known.choose.ensures.value k below) (known.plus-2.ensures.value k below) (known.plus-t.ensures.value k below)
+      (known.big_sigma0.ensures.value k below) (known.most.ensures.value k below) (known.plus-s.ensures.value k below)
+      (known.plus-3.ensures.value k below) (known.plus-4.ensures.value k below)
+
+-- One more round, in one lane
+step {ℓ} : {A : Type ℓ} (at : A → ℕ → ℕ) (k i next : ℕ) (w : List A) (v : A) (m start before after : List ℕ) →
+    next ≡ suc i → i < 64 → get_elem? w i ≡ some v → row at k w ≡ keyed m → before ≡ rounds i (schedule 64 m) start →
+    ((key word : ℕ) → at v k ≡ add word key → after ≡ round before key word) →
+    after ≡ rounds next (schedule 64 m) start
+unfolding rounds
+step at k i next w v m start before after is_next below is_v is_w so_far turns =
+    let key : ℕ = get_or k256 i 0 in
+    let word : ℕ = get_or (schedule 64 m) i 0 in
+    let same : at v k ≡ add word key =
+      sym (at-row at k w i v is_v) ∙ ap (λ l. get_or l i 0) is_w ∙ at-keyed m i below in
+    turns key word same ∙ ap (λ s. round s key word) so_far ∙ ap (λ n. rounds n (schedule 64 m) start) (sym is_next)
+
+pub compress-impl-Compression-W-for-Sha256-compress-loop-i-init {𝓁} : compress-impl-Compression-W-for-Sha256-compress-loop-i-init-goal {𝓁}
+unfolding rounds
+compress-impl-Compression-W-for-Sha256-compress-loop-i-init g known = (refl, omega, λ k below m are.
+    sym (eight g.W-Side.at k known.args.state.old _ _ _ _ _ _ _ _ known.ranges.state-length known.element-state.is
+      known.element-state-2.is known.element-state-3.is known.element-state-4.is known.element-state-5.is
+      known.element-state-6.is known.element-state-7.is known.element-state-8.is))
+
+pub compress-impl-Compression-W-for-Sha256-compress-loop-i-preserved {𝓁} : compress-impl-Compression-W-for-Sha256-compress-loop-i-preserved-goal {𝓁}
+compress-impl-Compression-W-for-Sha256-compress-loop-i-preserved g known =
+    let i = known.loop-i.i in
+    let within : i + 7 < 64 = omega (known.loop-i-test.is, known.loop-i.invariant.0) in
+    (omega (known.i.is, known.loop-i.invariant.0), omega (known.i.is, within),
+      λ k below m are.
+        let at = g.W-Side.at in
+        let w = known.args.w.now in
+        let start : List ℕ = row at k known.args.state.old in
+        let r1 : Eight at k known.round-d.result.1 known.loop-i.a known.loop-i.b known.loop-i.c known.round-d.result.0 known.loop-i.e known.loop-i.f known.loop-i.g
+            ≡ rounds (i + 1) (schedule 64 m) start =
+          step at k i (i + 1) w known.element-w.value m start _ _ (omega) (omega within) known.element-w.is are (known.loop-i.invariant.2 k below m are)
+            (known.round-d.ensures.value k below) in
+        let r2 : Eight at k known.round-c.result.1 known.round-d.result.1 known.loop-i.a known.loop-i.b known.round-c.result.0 known.round-d.result.0 known.loop-i.e known.loop-i.f
+            ≡ rounds (i + 2) (schedule 64 m) start =
+          step at k (i + 1) (i + 2) w known.element-w-2.value m start _ _ (omega) (omega within) known.element-w-2.is are r1
+            (known.round-c.ensures.value k below) in
+        let r3 : Eight at k known.round-b.result.1 known.round-c.result.1 known.round-d.result.1 known.loop-i.a known.round-b.result.0 known.round-c.result.0 known.round-d.result.0 known.loop-i.e
+            ≡ rounds (i + 3) (schedule 64 m) start =
+          step at k (i + 2) (i + 3) w known.element-w-3.value m start _ _ (omega) (omega within) known.element-w-3.is are r2
+            (known.round-b.ensures.value k below) in
+        let r4 : Eight at k known.round-a.result.1 known.round-b.result.1 known.round-c.result.1 known.round-d.result.1 known.round-a.result.0 known.round-b.result.0 known.round-c.result.0 known.round-d.result.0
+            ≡ rounds (i + 4) (schedule 64 m) start =
+          step at k (i + 3) (i + 4) w known.element-w-4.value m start _ _ (omega) (omega within) known.element-w-4.is are r3
+            (known.round-a.ensures.value k below) in
+        let r5 : Eight at k known.round-h.result.1 known.round-a.result.1 known.round-b.result.1 known.round-c.result.1 known.round-h.result.0 known.round-a.result.0 known.round-b.result.0 known.round-c.result.0
+            ≡ rounds (i + 5) (schedule 64 m) start =
+          step at k (i + 4) (i + 5) w known.element-w-5.value m start _ _ (omega) (omega within) known.element-w-5.is are r4
+            (known.round-h.ensures.value k below) in
+        let r6 : Eight at k known.round-g.result.1 known.round-h.result.1 known.round-a.result.1 known.round-b.result.1 known.round-g.result.0 known.round-h.result.0 known.round-a.result.0 known.round-b.result.0
+            ≡ rounds (i + 6) (schedule 64 m) start =
+          step at k (i + 5) (i + 6) w known.element-w-6.value m start _ _ (omega) (omega within) known.element-w-6.is are r5
+            (known.round-g.ensures.value k below) in
+        let r7 : Eight at k known.round-f.result.1 known.round-g.result.1 known.round-h.result.1 known.round-a.result.1 known.round-f.result.0 known.round-g.result.0 known.round-h.result.0 known.round-a.result.0
+            ≡ rounds (i + 7) (schedule 64 m) start =
+          step at k (i + 6) (i + 7) w known.element-w-7.value m start _ _ (omega) (omega within) known.element-w-7.is are r6
+            (known.round-f.ensures.value k below) in
+        let r8 : Eight at k known.round-e.result.1 known.round-f.result.1 known.round-g.result.1 known.round-h.result.1 known.round-e.result.0 known.round-f.result.0 known.round-g.result.0 known.round-h.result.0
+            ≡ rounds known.i.result (schedule 64 m) start =
+          step at k (i + 7) known.i.result w known.element-w-8.value m start _ _ (omega known.i.is) (omega within) known.element-w-8.is are r7
+            (known.round-e.ensures.value k below) in
+        r8)
+
+added : (a b c d e f g h x0 x1 x2 x3 x4 x5 x6 x7 y0 y1 y2 y3 y4 y5 y6 y7 : ℕ) (start m : List ℕ) →
+    start ≡ [ x0, x1, x2, x3, x4, x5, x6, x7 ] → [ a, b, c, d, e, f, g, h ] ≡ rounds 64 (schedule 64 m) start →
+    y0 ≡ add a x0 → y1 ≡ add b x1 → y2 ≡ add c x2 → y3 ≡ add d x3 → y4 ≡ add e x4 → y5 ≡ add f x5 → y6 ≡ add g x6 →
+    y7 ≡ add h x7 → [ y0, y1, y2, y3, y4, y5, y6, y7 ] ≡ compress start m
+unfolding compress sums
+added a b c d e f g h x0 x1 x2 x3 x4 x5 x6 x7 y0 y1 y2 y3 y4 y5 y6 y7 start m is_start is_state i0 i1 i2 i3 i4 i5 i6 i7 =
+    let each : [ y0, y1, y2, y3, y4, y5, y6, y7 ]
+        ≡ sums [ a, b, c, d, e, f, g, h ] [ x0, x1, x2, x3, x4, x5, x6, x7 ] = cc in
+    each ∙ ap (sums [ a, b, c, d, e, f, g, h ]) (sym is_start) ∙ ap (λ s. sums s start) is_state
+
+pub compress-impl-Compression-W-for-Sha256-compress-returns {𝓁} : compress-impl-Compression-W-for-Sha256-compress-returns-goal {𝓁}
+compress-impl-Compression-W-for-Sha256-compress-returns g known k below m are =
+    let at = g.W-Side.at in
+    let done : known.loop-i.i ≡ 64 = omega only (known.loop-i-test.is, known.loop-i.invariant.1) in
+    let start : row at k known.args.state.old ≡ _ =
+      eight at k known.args.state.old _ _ _ _ _ _ _ _ known.ranges.state-length known.element-state.is
+        known.element-state-2.is known.element-state-3.is known.element-state-4.is known.element-state-5.is
+        known.element-state-6.is known.element-state-7.is known.element-state-8.is in
+    ap (row at k) known.end-state
+    ∙ added _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (row at k known.args.state.old) m start
+      (known.loop-i.invariant.2 k below m are
+        ∙ ap (λ n. rounds n (schedule 64 m) (row at k known.args.state.old)) done)
+      (known.plus.ensures.value k below)
+      (known.plus-2.ensures.value k below)
+      (known.plus-3.ensures.value k below)
+      (known.plus-4.ensures.value k below)
+      (known.plus-5.ensures.value k below)
+      (known.plus-6.ensures.value k below)
+      (known.plus-7.ensures.value k below)
+      (known.plus-8.ensures.value k below)

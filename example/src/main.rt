@@ -1,0 +1,153 @@
+// Copyright 2026 The ethereum_ssz-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A container of one's own, with proofs that its bytes and its root are those of the standard.
+
+#![targets("x86_64-linux")]
+
+use ssz::{
+    AddField, AddKind, Decode, Encode, Fault, FindFields, Meaning, Merkle, MerkleLaws, NextField, Root, Rooted,
+    SszDecoderBuilder, SszEncoder, TreeHash, VariableList, WriteFields, branch_of, is_valid_branch, merkleize,
+};
+
+ghost { from Rattle.ssz.specs use is_some, serialize };
+
+/// A message of any type of variable size, with the slot it is for and a signature.
+#[derive(Clone, Debug, Drop)]
+pub struct Signed<T> {
+    pub slot: u64,
+    pub message: T,
+    pub signature: [u8; 96],
+}
+
+/// How many bytes the front has: 8 for the slot, 4 for the offset of the message, and the signature.
+const FRONT: usize = 108;
+
+/// What the encoding is. The rest of the program is proved against this.
+impl<T: Meaning> Meaning for Signed<T> {
+    ghost known = { T-Meaning.known && not (is_some T-Meaning.size) };
+    ghost valid = { λ it. (it.slot < 2 ^ 64) × T-Meaning.valid it.message × (length it.signature ≡ 96) };
+    ghost serial = { λ it. serialize (specs.parts it.slot (T-Meaning.serial it.message) it.signature) };
+}
+
+/// What the root is.
+impl<T: Rooted> Rooted for Signed<T> {
+    ghost has_root = { λ it root. specs.HasRoot it.slot (T-Rooted.has_root it.message) it.signature root };
+}
+
+impl<T: Encode + Drop> Encode for Signed<T> {
+    fn is_ssz_fixed_len() -> bool {
+        false
+    }
+
+    fn ssz_fixed_len() -> usize {
+        4
+    }
+
+    fn ssz_bytes_len(&self) -> usize {
+        self.message.ssz_bytes_len().saturating_add(FRONT)
+    }
+
+    fn ssz_append(&self, buf: &mut Vec<u8>) {
+        let mut encoder = SszEncoder::container(buf, FRONT);
+        encoder.append(&self.slot);
+        encoder.append(&self.message);
+        encoder.append(&self.signature);
+        encoder.finalize();
+    }
+}
+
+impl<T: Decode + Drop> Decode for Signed<T> {
+    fn is_ssz_fixed_len() -> bool {
+        false
+    }
+
+    fn ssz_fixed_len() -> usize {
+        4
+    }
+
+    fn from_ssz_bytes(bytes: &[u8]) -> Result<Signed<T>, Fault> {
+        let mut fields = SszDecoderBuilder::new(bytes);
+        AddKind::<u64>::add_kind(&mut fields);
+        AddKind::<T>::add_kind(&mut fields);
+        AddKind::<[u8; 96]>::add_kind(&mut fields);
+        let mut decoder = fields.build()?;
+        let slot: u64 = decoder.next_field()?;
+        let message: T = decoder.next_field()?;
+        let signature: [u8; 96] = decoder.next_field()?;
+        Ok(Signed { slot, message, signature })
+    }
+}
+
+impl<T: TreeHash + Drop> TreeHash for Signed<T> {
+    fn is_basic() -> bool {
+        false
+    }
+
+    fn tree_hash_packing_factor() -> usize {
+        1
+    }
+
+    fn tree_hash_root(&self) -> Root {
+        let roots = [self.slot.tree_hash_root(), self.message.tree_hash_root(), self.signature.tree_hash_root()];
+        Merkle::merkleize(&roots, 3)
+    }
+}
+
+/// What the page of the library shows.
+fn short() -> Result<(), Fault> {
+    let message = VariableList::<u64, 16>::new(vec![1, 2, 3])?;
+    let bytes = message.as_ssz_bytes();
+    let again = VariableList::<u64, 16>::from_ssz_bytes(&bytes)?;
+    assert!(again.as_slice() == [1, 2, 3] && again.tree_hash_root() == message.tree_hash_root());
+
+    // Four leaves of a tree, its root, and a proof that the last leaf is in it
+    let leaves = [message.tree_hash_root(), [1; 32], [2; 32], [3; 32]];
+    let root = merkleize(&leaves, 4);
+    let branch = branch_of(&leaves, 2, 3);
+    assert!(is_valid_branch(&leaves[3], &branch, 2, 3, &root));
+    Ok(())
+}
+
+#[unconfined]
+fn show(what: &str, bytes: &[u8]) {
+    print!("{}: ", what);
+    for byte in bytes {
+        print!("{:02x}", byte);
+    }
+    println!();
+}
+
+#[unconfined]
+fn main() {
+    assert!(short().is_ok());
+
+    let message = match VariableList::<u64, 16>::new(vec![1, 2, 3]) {
+        Ok(message) => message,
+        Err(_) => return,
+    };
+    let signed = Signed { slot: 7, message, signature: [0xab; 96] };
+
+    let bytes = signed.as_ssz_bytes();
+    show("the encoding", &bytes);
+    let again = match Signed::<VariableList<u64, 16>>::from_ssz_bytes(&bytes) {
+        Ok(again) => again,
+        Err(_) => return,
+    };
+    assert!(again.slot == 7 && again.message.as_slice() == [1, 2, 3] && again.signature == [0xab; 96]);
+
+    // An offset that points into the front is refused.
+    let mut wrong = bytes.clone();
+    wrong[8] = 107;
+    println!("a wrong offset: {:?}", Signed::<VariableList<u64, 16>>::from_ssz_bytes(&wrong).err());
+
+    let root = signed.tree_hash_root();
+    show("the root", &root);
+
+    // A proof that the slot is in the tree with this root. It is leaf 0 of a tree of depth 2.
+    let leaves = [signed.slot.tree_hash_root(), signed.message.tree_hash_root(), signed.signature.tree_hash_root()];
+    let branch = branch_of(&leaves, 2, 0);
+    assert!(is_valid_branch(&leaves[0], &branch, 2, 0, &root));
+    assert!(!is_valid_branch(&leaves[1], &branch, 2, 0, &root));
+    println!("the branch of the slot has {} nodes and is valid", branch.len());
+}

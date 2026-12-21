@@ -1,0 +1,200 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Sizes, lengths and the root go by themselves. Writing and reading take the lemmas on slots, `sound` and `complete`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.example.crate.needs use
+    impl-Decode-for-Signed-T-from_ssz_bytes-returns-goal,
+    impl-Decode-for-Signed-T-from_ssz_bytes-returns-in_err-message-goal,
+    impl-Encode-for-Signed-T-ssz_append-returns-goal
+from Rattle.example.specs use kinds, parts
+from Rattle.ssz.specs use Adds, Answers, AreBytes, Fixed, IsWellFormed, Variable, capped, contents, filled, fixed_parts, is_some, little, serialize, slots
+from Rattle.ssz.specs.Lemmas.Slots use complete, each_byte, filled-fits, length-little, sound
+from native.List use length-append
+from RattleGenerated.Prelude use
+    Bool, List, None, Ok, Option, Result, Some, [], inl, inr, false, length, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+unsized : (known : Bool) (size : Option ℕ) → known && not (is_some size) ≡ true → (known ≡ true) × (size ≡ None)
+unsized true None is = (refl, refl)
+unsized true (Some _) is = cc
+unsized false _ is = cc
+
+-- ---- Writing
+
+written : (old one two three message signature : List ℕ) (slot : ℕ) → length signature ≡ 96 →
+    one ≡ old ++ little 8 slot → two ≡ one ++ little 4 108 → three ≡ two ++ signature →
+    three ++ message ≡ old ++ serialize (parts slot message signature)
+written old one two three message signature slot size a b c =
+    let offset : 8 + (4 + (length signature + 0)) ≡ 108 = omega size in
+    let tail : fixed_parts 108 (parts slot message signature) ≡ little 8 slot ++ (little 4 108 ++ signature) =
+      ap (λ l. little 8 slot ++ (little 4 108 ++ l)) (append-nil signature) in
+    let front : three ≡ old ++ (little 8 slot ++ (little 4 108 ++ signature)) =
+      c ∙ ap (λ l. l ++ signature) b ∙ ap (λ l. (l ++ little 4 108) ++ signature) a
+      ∙ append_assoc (old ++ little 8 slot) (little 4 108) signature
+      ∙ append_assoc old (little 8 slot) (little 4 108 ++ signature) in
+      ap (λ l. l ++ message) front
+      ∙ append_assoc old _ message
+      ∙ ap (λ l. old ++ (l ++ message)) (sym tail)
+      ∙ ap (λ at. old ++ (fixed_parts at (parts slot message signature) ++ message)) (sym offset)
+      ∙ ap (λ l. old ++ (fixed_parts (8 + (4 + (length signature + 0))) (parts slot message signature) ++ l))
+          (sym (append-nil message))
+
+total : (message signature : List ℕ) (slot : ℕ) →
+    length (serialize (parts slot message signature)) ≡ 12 + length signature + length message
+total message signature slot = grind (length-append, append-nil)
+
+pub impl-Encode-for-Signed-T-ssz_append-returns {𝓁} : impl-Encode-for-Signed-T-ssz_append-returns-goal {𝓁}
+impl-Encode-for-Signed-T-ssz_append-returns generics known is_known good small =
+    let slot = known.args.self.now.slot in
+    let message = generics.T-Meaning.serial known.args.self.now.message in
+    let signature = known.args.self.now.signature in
+    let kind = unsized generics.T-Meaning.known generics.T-Meaning.size is_known in
+    let room : 108 + length message < 2 ^ 32 = omega (small, total message signature slot, good.2) in
+    let start = known.container-encoder.ensures.value in
+    let empty : length known.container-encoder.result.waiting ≡ 0 = ap length start.2 in
+    let one = known.append.ensures.value refl good.0 omega (omega (start.3, empty)) in
+    let empty_1 : length known.borrow-append.new.waiting ≡ 0 = ap length one.2.1 ∙ empty in
+    let two = known.append-2.ensures.value kind.0 good.1 (omega room) (omega (start.3, one.1, empty_1)) in
+    let adds = subst
+        (λ size. Adds size message known.borrow-append.new.offset known.borrow-append.new.buf.old known.borrow-append.new.waiting
+          known.borrow-append-2.new.buf.old known.borrow-append-2.new.waiting)
+        kind.1 two.2 in
+    let waits : known.borrow-append-2.new.waiting ≡ message =
+      adds.1 ∙ ap (λ l. l ++ message) (one.2.1 ∙ start.2) in
+    let three = known.append-3.ensures.value refl good.2 (omega good.2)
+        (omega (start.3, one.1, two.1, ap length waits, room)) in
+    let at : known.borrow-append.new.offset + length known.borrow-append.new.waiting ≡ 108 =
+      omega (one.1, start.3, empty_1) in
+      sym (three.0 ∙ two.0 ∙ one.0 ∙ start.1)
+      ∙ known.finalize.ensures.value
+      ∙ ap (λ l. known.borrow-append-3.new.buf.old ++ l) (three.2.1 ∙ waits)
+      ∙ written known.args.buf.old known.borrow-append.new.buf.old known.borrow-append-2.new.buf.old
+          known.borrow-append-3.new.buf.old message signature slot good.2
+          (one.2.0 ∙ ap (λ l. l ++ little 8 slot) start.0)
+          (adds.0 ∙ ap (λ n. known.borrow-append.new.buf.old ++ little 4 n) at) three.2.0
+
+-- ---- Reading
+
+-- The three pieces that a well formed input has.
+cut : (input : List ℕ) → AreBytes input → IsWellFormed kinds input →
+    (a b c : List ℕ) × (contents (filled (slots kinds input) (length input) input) ≡ [ a, b, c ])
+      × (length a ≡ 8) × (length c ≡ 96) × (input ≡ serialize [ Fixed a, Variable b, Fixed c ])
+cut input each good =
+    let fits = filled-fits kinds input (length input) input good.0 in
+      (_, _, _, refl, fits.0, fits.1.0, sym (sound kinds input each good))
+
+-- What a value's encoding is cut into.
+cut_again : (input message signature : List ℕ) (slot : ℕ) → length signature ≡ 96 →
+    input ≡ serialize (parts slot message signature) → length input < 2 ^ 32 →
+    IsWellFormed kinds input
+      × (contents (filled (slots kinds input) (length input) input) ≡ [ little 8 slot, message, signature ])
+cut_again input message signature slot size is small =
+    let all = complete kinds (parts slot message signature) input (length-little 8 slot, (size, tt)) is small in
+      (all.0, ap contents all.1)
+
+-- The sizes that the builder has after the three types.
+asked : (size : Option ℕ) (one two three : List (Option ℕ)) → size ≡ None →
+    one ≡ [] ++ [ capped (Some 8) ] → two ≡ one ++ [ capped size ] → three ≡ two ++ [ capped (Some 96) ] → three ≡ kinds
+asked size one two three none a b c =
+    c ∙ ap (λ l. l ++ [ Some 96 ]) (b ∙ ap (λ l. l ++ [ capped size ]) a ∙ ap (λ s. [ Some 8, capped s ]) none)
+
+-- What building found, for the input and the sizes as they were given.
+found : (input input' : List ℕ) (sizes : List (Option ℕ)) (left : List (List ℕ)) → input' ≡ input → sizes ≡ kinds →
+    IsWellFormed sizes input' × (left ≡ contents (filled (slots sizes input') (length input') input')) →
+    IsWellFormed kinds input × (left ≡ contents (filled (slots kinds input) (length input) input))
+found input input' sizes left same are good =
+    subst (λ i. IsWellFormed kinds i × (left ≡ contents (filled (slots kinds i) (length i) i))) same
+      (subst (λ k. IsWellFormed k input' × (left ≡ contents (filled (slots k input') (length input') input'))) are good)
+
+pub impl-Decode-for-Signed-T-from_ssz_bytes-returns-in_err-message {𝓁} : impl-Decode-for-Signed-T-from_ssz_bytes-returns-in_err-message-goal {𝓁}
+impl-Decode-for-Signed-T-from_ssz_bytes-returns-in_err-message generics known =
+    let input = known.args.bytes.now in
+    record {
+      only_encodings = λ _ value is. cc;
+      every_encoding = λ is_known value valid is small.
+        let kind = unsized generics.T-Meaning.known generics.T-Meaning.size is_known in
+        let message = generics.T-Meaning.serial value.message in
+        let same : known.borrow-add_kind-3.new.bytes.now ≡ input =
+          known.add_kind-3.ensures.input ∙ known.add_kind-2.ensures.input ∙ known.add_kind.ensures.input
+          ∙ known.new-fields.ensures.value.0 in
+        let sizes : known.borrow-add_kind-3.new.sizes ≡ kinds =
+          asked generics.T-Meaning.size known.borrow-add_kind.new.sizes known.borrow-add_kind-2.new.sizes _ kind.1
+            (known.add_kind.ensures.kinds refl ∙ ap (λ l. l ++ [ Some 8 ]) known.new-fields.ensures.value.1)
+            (known.add_kind-2.ensures.kinds kind.0) (known.add_kind-3.ensures.kinds refl) in
+        let built = found input known.borrow-add_kind-3.new.bytes.now known.borrow-add_kind-3.new.sizes _ same sizes
+            (subst (Answers (IsWellFormed known.borrow-add_kind-3.new.sizes known.borrow-add_kind-3.new.bytes.now) _)
+              known.in_ok-decoder.is known.build-decoder.ensures.value) in
+        let left = built.1 ∙ (cut_again input message value.signature value.slot valid.2 is small).1 in
+        let left_1 = known.next_field-slot.ensures.rest _ _ left in
+        let weight : length message < 2 ^ 32 = omega (small, ap length is, total message value.signature value.slot) in
+        let two = known.next_field-message.ensures.every_encoding kind.0 _ _ left_1 value.message valid.1 refl weight in
+          absurd (cc only (two, known.in_err-message.is));
+    }
+
+pub impl-Decode-for-Signed-T-from_ssz_bytes-returns {𝓁} : impl-Decode-for-Signed-T-from_ssz_bytes-returns-goal {𝓁}
+impl-Decode-for-Signed-T-from_ssz_bytes-returns generics known =
+    let input = known.args.bytes.now in
+    let slot = known.in_ok-slot.field-0 in
+    let message = known.in_ok-message.field-0 in
+    let signature = known.in_ok-signature.field-0 in
+    record {
+      only_encodings = λ is_known value made.
+        let kind = unsized generics.T-Meaning.known generics.T-Meaning.size is_known in
+        let same : known.borrow-add_kind-3.new.bytes.now ≡ input =
+          known.add_kind-3.ensures.input ∙ known.add_kind-2.ensures.input ∙ known.add_kind.ensures.input
+          ∙ known.new-fields.ensures.value.0 in
+        let sizes : known.borrow-add_kind-3.new.sizes ≡ kinds =
+          asked generics.T-Meaning.size known.borrow-add_kind.new.sizes known.borrow-add_kind-2.new.sizes _ kind.1
+            (known.add_kind.ensures.kinds refl ∙ ap (λ l. l ++ [ Some 8 ]) known.new-fields.ensures.value.1)
+            (known.add_kind-2.ensures.kinds kind.0) (known.add_kind-3.ensures.kinds refl) in
+        let built = found input known.borrow-add_kind-3.new.bytes.now known.borrow-add_kind-3.new.sizes _ same sizes
+            (subst (Answers (IsWellFormed known.borrow-add_kind-3.new.sizes known.borrow-add_kind-3.new.bytes.now) _)
+              known.in_ok-decoder.is known.build-decoder.ensures.value) in
+        let pieces = cut input (each_byte input known.ranges.bytes-items) built.0 in
+        let left = built.1 ∙ pieces.3 in
+        let left_1 = known.next_field-slot.ensures.rest _ _ left in
+        let left_2 = known.next_field-message.ensures.rest _ _ left_1 in
+        let one = known.next_field-slot.ensures.only_encodings refl _ _ left slot known.in_ok-slot.is in
+        let two = known.next_field-message.ensures.only_encodings kind.0 _ _ left_1 message known.in_ok-message.is in
+        let three = known.next_field-signature.ensures.only_encodings refl _ _ left_2 signature known.in_ok-signature.is in
+        let whole : input ≡ serialize (parts slot (generics.T-Meaning.serial message) signature) =
+          pieces.6 ∙ ap (λ a. serialize [ Fixed a, Variable pieces.1, Fixed pieces.2 ]) one.1
+          ∙ ap (λ b. serialize [ Fixed (little 8 slot), Variable b, Fixed pieces.2 ]) two.1
+          ∙ ap (λ c. serialize [ Fixed (little 8 slot), Variable (generics.T-Meaning.serial message), Fixed c ]) three.1 in
+          let slots_agree : slot ≡ value.slot = grind_qf only (made) in
+          let messages_agree : message ≡ value.message = grind_qf only (made) in
+          let signatures_agree : signature ≡ value.signature = grind_qf only (made) in
+          ((subst (λ s. s < 2 ^ 64) slots_agree one.0, subst generics.T-Meaning.valid messages_agree two.0,
+              subst (λ s. length s ≡ 96) signatures_agree three.0),
+            whole ∙ ap (λ s. serialize (parts s (generics.T-Meaning.serial message) signature)) slots_agree
+            ∙ ap (λ m. serialize (parts value.slot (generics.T-Meaning.serial m) signature)) messages_agree
+            ∙ ap (λ g. serialize (parts value.slot (generics.T-Meaning.serial value.message) g)) signatures_agree);
+      every_encoding = λ is_known value valid is small.
+        let kind = unsized generics.T-Meaning.known generics.T-Meaning.size is_known in
+        let message = generics.T-Meaning.serial value.message in
+        let same : known.borrow-add_kind-3.new.bytes.now ≡ input =
+          known.add_kind-3.ensures.input ∙ known.add_kind-2.ensures.input ∙ known.add_kind.ensures.input
+          ∙ known.new-fields.ensures.value.0 in
+        let sizes : known.borrow-add_kind-3.new.sizes ≡ kinds =
+          asked generics.T-Meaning.size known.borrow-add_kind.new.sizes known.borrow-add_kind-2.new.sizes _ kind.1
+            (known.add_kind.ensures.kinds refl ∙ ap (λ l. l ++ [ Some 8 ]) known.new-fields.ensures.value.1)
+            (known.add_kind-2.ensures.kinds kind.0) (known.add_kind-3.ensures.kinds refl) in
+        let built = found input known.borrow-add_kind-3.new.bytes.now known.borrow-add_kind-3.new.sizes _ same sizes
+            (subst (Answers (IsWellFormed known.borrow-add_kind-3.new.sizes known.borrow-add_kind-3.new.bytes.now) _)
+              known.in_ok-decoder.is known.build-decoder.ensures.value) in
+        let left = built.1 ∙ (cut_again input message value.signature value.slot valid.2 is small).1 in
+        let left_1 = known.next_field-slot.ensures.rest _ _ left in
+        let weight : length message < 2 ^ 32 = omega (small, ap length is, total message value.signature value.slot) in
+        let two = known.next_field-message.ensures.every_encoding kind.0 _ _ left_1 value.message valid.1 refl weight in
+        let left_2 = known.next_field-message.ensures.rest _ _ left_1 in
+        let one = known.next_field-slot.ensures.every_encoding refl _ _ left value.slot valid.0 refl omega in
+        let three = known.next_field-signature.ensures.every_encoding refl _ _ left_2 value.signature valid.2 refl
+            (omega valid.2) in
+          grind_qf only (one, two, three, known.in_ok-slot.is, known.in_ok-message.is, known.in_ok-signature.is);
+    }

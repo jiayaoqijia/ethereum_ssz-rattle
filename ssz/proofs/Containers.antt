@@ -1,0 +1,178 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of `containers.rs`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Containers ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ssz.crate.needs use
+    containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-loop-pieces-preserved-goal,
+    containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-loop-size-preserved-goal,
+    containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-returns-else-get-goal, containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-returns-goal,
+    containers-impl-NextField-T-for-SszDecoder-a-next_field-returns-goal
+from Rattle.ssz.crate.proofs.Pieces use
+    Back, Front, back-done, back-end, back-fixed, back-refused, back-variable, front-fixed, front-variable, length-zero,
+    map-snoc, popped, reversed
+from Rattle.ssz.crate.proofs.Seen use seen
+from Rattle.ssz.crate.proofs.Tables use drop-take
+from Rattle.ssz.specs use Holds, InOrder, Slot, Starts, number, rooms, slots
+from RattleGenerated.Prelude use None, Option, Some, drop, inl, inr, length, refl, take, ◌≡◌
+from std.List use List, [], map, reverse, ◌++◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-loop-size-preserved {𝓁} : containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-loop-size-preserved-goal {𝓁}
+containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-loop-size-preserved known =
+    let input = known.args.self.bytes.now in
+    let kinds = known.args.self.sizes in
+    let rest = known.loop-size.rest.now in
+    let found = map seen known.loop-size.pieces in
+    let more : known.loop-size.size-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      grind_qf only (known.next.ensures.value, known.in-Some.is) in
+    let before : Front kinds input found (known.in-Some.field-0.now ∷ known.borrow-next.new) rest =
+      subst (λ l. Front kinds input found l rest) more known.loop-size.invariant in
+      elim known.match-size.branch [
+        inl way ↦
+          let w = way.in-Some-size.field-0 in
+          let cut : (w ≤ length rest) × (way.in-Some-split_at_checked.field-0.0.now ≡ take w rest)
+              × (way.in-Some-split_at_checked.field-0.1.now ≡ drop w rest) =
+            grind_qf only (way.split_at_checked-front.ensures.value, way.in-Some-split_at_checked.is) in
+          let next = front-fixed kinds input found w known.borrow-next.new rest
+            (subst (λ k. Front kinds input found (k ∷ known.borrow-next.new) rest) way.in-Some-size.is before) cut.0 in
+          let pieces : map seen known.match-size.pieces ≡ found ++ [ Holds (take w rest) ] =
+            ap (map seen) (way.pieces-is ∙ way.push.ensures.value)
+            ∙ map-snoc seen known.loop-size.pieces _ ∙ ap (λ b. found ++ [ Holds b ]) cut.1 in
+            subst (λ l. Front kinds input l known.borrow-next.new known.match-size.rest.now) (sym pieces)
+              (subst (Front kinds input (found ++ [ Holds (take w rest) ]) known.borrow-next.new)
+                (sym (ap (λ r. r.now) way.rest-is ∙ cut.2)) next)
+      | inr way ↦
+          let cut : (4 ≤ length rest) × (way.in_ok-start.field-0.0 ≡ number (take 4 rest))
+              × (way.in_ok-start.field-0.1.now ≡ drop 4 rest) =
+            grind_qf only (way.split_offset-start.ensures.value, way.in_ok-start.is) in
+          let next = front-variable kinds input found known.borrow-next.new rest
+            (subst (λ k. Front kinds input found (k ∷ known.borrow-next.new) rest) way.in-None-size.is before) cut.0 in
+          let pieces : map seen known.match-size.pieces ≡ found ++ [ Starts (number (take 4 rest)) ] =
+            ap (map seen) (way.pieces-is ∙ way.push-in-None.ensures.value)
+            ∙ map-snoc seen known.loop-size.pieces _ ∙ ap (λ b. found ++ [ Starts b ]) cut.1 in
+            subst (λ l. Front kinds input l known.borrow-next.new known.match-size.rest.now) (sym pieces)
+              (subst (Front kinds input (found ++ [ Starts (number (take 4 rest)) ]) known.borrow-next.new)
+                (sym (ap (λ r. r.now) way.rest-is ∙ cut.2)) next) ]
+
+pub containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-returns-else-get {𝓁} : containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-returns-else-get-goal {𝓁}
+containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-returns-else-get known good =
+    let input = known.args.self.bytes.now in
+    let kinds = known.args.self.sizes in
+    let all : List Slot = slots kinds input in
+    let start = known.in-Start.field-0 in
+    let items = map (λ item. item.now) known.loop-pieces.items in
+    let pieces : map seen known.loop-pieces.pieces ≡ map seen known.borrow-pop.new ++ [ Starts start ] =
+      ap (map seen) (popped known.loop-pieces.pieces known.borrow-pop.new known.in-Some-pop.field-0
+        (sym known.pop.ensures.last ∙ known.in-Some-pop.is) known.pop.ensures.rest)
+      ∙ map-snoc seen known.borrow-pop.new known.in-Some-pop.field-0
+      ∙ ap (λ p. map seen known.borrow-pop.new ++ [ seen p ]) known.in-Start.is in
+    let before : Back all input (map seen known.borrow-pop.new ++ [ Starts start ]) items known.loop-pieces.end =
+      subst (λ l. Back all input l items known.loop-pieces.end) pieces known.loop-pieces.invariant in
+    let last : known.loop-pieces.end ≤ length input =
+      back-end all input (map seen known.loop-pieces.pieces) items known.loop-pieces.end known.loop-pieces.invariant in
+    let missing : start ≤ known.loop-pieces.end → ⊥ =
+      grind_qf only (known.get-body.ensures.value, known.in-None-get.is, last) in
+      back-refused all input (map seen known.borrow-pop.new) items known.loop-pieces.end start _ before missing good.2
+
+pub containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-loop-pieces-preserved {𝓁} : containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-loop-pieces-preserved-goal {𝓁}
+containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-loop-pieces-preserved known =
+    let input = known.args.self.bytes.now in
+    let kinds = known.args.self.sizes in
+    let all : List Slot = slots kinds input in
+    let front = map seen known.borrow-pop.new in
+    let end = known.loop-pieces.end in
+    let items = map (λ item. item.now) known.loop-pieces.items in
+    let pieces : map seen known.loop-pieces.pieces ≡ front ++ [ seen known.in-Some-pop.field-0 ] =
+      ap (map seen) (popped known.loop-pieces.pieces known.borrow-pop.new known.in-Some-pop.field-0
+        (sym known.pop.ensures.last ∙ known.in-Some-pop.is) known.pop.ensures.rest)
+      ∙ map-snoc seen known.borrow-pop.new known.in-Some-pop.field-0 in
+    let before : Back all input (front ++ [ seen known.in-Some-pop.field-0 ]) items end =
+      subst (λ l. Back all input l items end) pieces known.loop-pieces.invariant in
+      elim known.match-piece.branch [
+        inl way ↦
+          let bytes = way.in-Held.field-0.now in
+          let next : Back all input front (items ++ [ bytes ]) end =
+            back-fixed all input front items end bytes
+              (subst (λ p. Back all input (front ++ [ seen p ]) items end) way.in-Held.is before) in
+          let same : map (λ item. item.now) known.match-piece.items ≡ items ++ [ bytes ] =
+            ap (map (λ item. item.now)) (way.items-is ∙ way.push-in-Held.ensures.value)
+            ∙ map-snoc (λ item. item.now) known.loop-pieces.items way.in-Held.field-0 in
+            subst (λ l. Back all input front l known.match-piece.end) (sym same)
+              (subst (Back all input front (items ++ [ bytes ])) (sym way.end-is) next)
+      | inr way ↦
+          let start = way.in-Start.field-0 in
+          let body = way.in-Some-get.field-0.now in
+          let cut : (start ≤ end) × (body ≡ drop start (take end input)) =
+            grind_qf only (way.get-body.ensures.value, way.in-Some-get.is) in
+          let next : Back all input front (items ++ [ take (end - start) (drop start input) ]) start =
+            back-variable all input front items end start
+              (subst (λ p. Back all input (front ++ [ seen p ]) items end) way.in-Start.is before) cut.0 in
+          let same : map (λ item. item.now) known.match-piece.items ≡ items ++ [ take (end - start) (drop start input) ] =
+            ap (map (λ item. item.now)) (way.items-is ∙ way.push-in-Start.ensures.value)
+            ∙ map-snoc (λ item. item.now) known.loop-pieces.items way.in-Some-get.field-0
+            ∙ ap (λ b. items ++ [ b ]) (cut.1 ∙ drop-take input start end cut.0) in
+            subst (λ l. Back all input front l known.match-piece.end) (sym same)
+              (subst (Back all input front (items ++ [ take (end - start) (drop start input) ])) (sym way.end-is) next) ]
+
+pub containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-returns {𝓁} : containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-returns-goal {𝓁}
+containers-impl-FindFields-a-for-SszDecoderBuilder-a-build-returns known =
+    let input = known.args.self.bytes.now in
+    let kinds = known.args.self.sizes in
+    let all : List Slot = slots kinds input in
+    let last : known.loop-size.size-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None-next.is) in
+    let front : Front kinds input (map seen known.loop-size.pieces) [] known.loop-size.rest.now =
+      subst (λ l. Front kinds input (map seen known.loop-size.pieces) l known.loop-size.rest.now) last
+        known.loop-size.invariant in
+    let taken : known.fixed.result ≡ rooms kinds =
+      omega (front.1, known.fixed.is, known.len-2.ensures.value, known.len-3.ensures.value) in
+    let none_left : known.loop-pieces.pieces ≡ [] =
+      length-zero known.loop-pieces.pieces (known.pop.ensures.some known.in-None-pop.is) in
+    let done = back-done all input (map (λ item. item.now) known.loop-pieces.items) known.loop-pieces.end
+      (subst (λ l. Back all input (map seen l) (map (λ item. item.now) known.loop-pieces.items) known.loop-pieces.end)
+        none_left known.loop-pieces.invariant) in
+    let start : known.loop-pieces.end ≡ rooms kinds = known.if-end-fixed.is ∙ taken in
+      ((omega (front.1, taken), sym done.0 ∙ start, subst (λ n. InOrder n all (length input)) start done.1), done.2)
+
+pub containers-impl-NextField-T-for-SszDecoder-a-next_field-returns {𝓁} : containers-impl-NextField-T-for-SszDecoder-a-next_field-returns-goal {𝓁}
+containers-impl-NextField-T-for-SszDecoder-a-next_field-returns generics known =
+    let items = known.args.self.old.items in
+    let left = map (λ item. item.now) items in
+    let left' = map (λ item. item.now) known.borrow-pop.new in
+    let after : map (λ item. item.now) known.args.self.new.items ≡ left' =
+      ap (λ d. map (λ item. item.now) d.items) known.end-self in
+      elim known.match-pop.branch [
+        inl way ↦
+          let item = way.in-Some.field-0 in
+          let split : left ≡ left' ++ [ item.now ] =
+            ap (map (λ i. i.now)) (popped items known.borrow-pop.new item (sym known.pop.ensures.last ∙ way.in-Some.is)
+              known.pop.ensures.rest)
+            ∙ map-snoc (λ i. i.now) known.borrow-pop.new item in
+            record {
+              rest = λ bytes rest is. ap reverse after ∙ (reversed left left' item.now bytes rest split is).0;
+              only_encodings = λ is_known bytes rest is value ok.
+                let same : item.now ≡ bytes = (reversed left left' item.now bytes rest split is).1 in
+                let good = way.from_ssz_bytes.ensures.only_encodings is_known value (sym way.value-is ∙ ok) in
+                  (good.0, sym same ∙ good.1);
+              every_encoding = λ is_known bytes rest is value good written small.
+                let same : item.now ≡ bytes = (reversed left left' item.now bytes rest split is).1 in
+                  way.value-is
+                  ∙ way.from_ssz_bytes.ensures.every_encoding is_known value good (same ∙ written)
+                      (subst (λ l. length l < 2 ^ 32) (sym same) small);
+            }
+      | inr way ↦
+          let none_left : items ≡ [] = length-zero items (known.pop.ensures.some way.in-None.is) in
+          let clash : (bytes : List ℕ) (rest : List (List ℕ)) → reverse left ≡ bytes ∷ rest → ⊥ =
+            λ bytes rest is. never bytes rest (sym (ap (λ l. reverse (map (λ i. i.now) l)) none_left) ∙ is) in
+            record {
+              rest = λ bytes rest is. absurd (clash bytes rest is);
+              only_encodings = λ _ bytes rest is value ok. absurd (clash bytes rest is);
+              every_encoding = λ _ bytes rest is value good written small. absurd (clash bytes rest is);
+            } ]
+  where
+    never : (bytes : List ℕ) (rest : List (List ℕ)) → [] ≡ bytes ∷ rest → ⊥
+    never bytes rest is = cc

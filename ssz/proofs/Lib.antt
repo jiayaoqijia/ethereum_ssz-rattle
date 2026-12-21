@@ -1,0 +1,29 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- `Invariants.antt` has what holds in the loops of this crate, and
+-- `specs/Lemmas/Slots.antt` why reading undoes writing.
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from std.List use append-nil, append_assoc
+
+pub mod Basic
+pub mod Bounded
+pub mod Branches
+pub mod Containers
+pub mod Listed
+pub mod Lists
+pub mod Merkling
+pub mod Offsets
+pub mod Packing
+pub mod Pieces
+pub mod Rooting
+pub mod Rows
+pub mod Seen
+pub mod Tables
+pub mod Zeros
+
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc)

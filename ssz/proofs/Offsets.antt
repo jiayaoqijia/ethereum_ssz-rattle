@@ -1,0 +1,42 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of `offsets.rs`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Offsets ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.ssz.crate.needs use offsets-impl-TableLaws-a-for-Offsets-a-body-returns-goal
+from Rattle.ssz.crate.proofs.Tables use body-fits, body-is, drop-take, in-range, next_at, next_at-none, next_at-some
+from RattleGenerated.Prelude use None, Some, inl, inr
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, length, lengths
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub offsets-impl-TableLaws-a-for-Offsets-a-body-returns {𝓁} : offsets-impl-TableLaws-a-for-Offsets-a-body-returns-goal {𝓁}
+offsets-impl-TableLaws-a-for-Offsets-a-body-returns known fixed good =
+    let starts = known.args.self.now.starts in
+    let input = known.args.self.now.bytes.now in
+    let i = known.args.i in
+    let s = known.in-Some.field-0.now in
+    let here : get_elem? starts i ≡ Some s =
+      grind_qf only (known.deref.ensures.value, known.get-start.ensures.value, known.in-Some.is) in
+    let next : next_at starts i (length input) ≡ known.match-get-2.end =
+      elim known.match-get-2.branch [
+        inl way ↦ next_at-some starts i (length input) known.match-get-2.end
+          (grind_qf only (known.deref-2.ensures.value, known.get.ensures.value, way.in-Some-get.is, way.end-is))
+        | inr way ↦ next_at-none starts i (length input)
+            (get_elem?-eq-none starts (gone (length starts) i
+              (grind_qf only (known.deref-2.ensures.value, known.get.ensures.value, way.in-None-get.is))))
+          ∙ (grind_qf only (way.len-end.ensures.value, way.end-is)) ] in
+    let fits : (s ≤ known.match-get-2.end) × (known.match-get-2.end ≤ length input) =
+      body-fits fixed starts input i s known.match-get-2.end good here next in
+    let body = body-is starts input i s known.match-get-2.end here next in
+    let range : i < length starts = in-range starts i s here in
+      elim known.match-get-3.branch [
+        inl way ↦
+          grind_qf only (range, body, drop-take input s known.match-get-2.end fits.0, known.get-2.ensures.value, way.in-Some-get-2.is, way.value-is)
+        | inr way ↦ absurd (grind_qf only (fits, known.get-2.ensures.value, way.in-None-get-2.is)) ]
+  where
+    gone : (n i : ℕ) → (i + 1 < n → ⊥) → n ≤ suc i
+    gone n i past = omega past

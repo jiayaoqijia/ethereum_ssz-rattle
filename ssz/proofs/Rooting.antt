@@ -1,0 +1,177 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of `roots.rs`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Rooting ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Numbers.Unsigned use div_ceil
+from Rattle.ssz.crate.needs use
+    merkle-impl-MerkleLaws-for-Merkle-bytes_root-returns-goal,
+    roots-impl-ItemLaws-T-for-Merkle-items_root-returns-goal,
+    roots-impl-ItemLaws-T-for-Merkle-items_root-returns-then-is_basic-goal,
+    roots-impl-TreeHash-for-BitList-N-tree_hash_root-returns-goal,
+    roots-impl-TreeHash-for-BitVector-N-tree_hash_root-returns-goal,
+    roots-impl-TreeHash-for-bool-tree_hash_root-returns-goal,
+    roots-impl-TreeHash-for-u16-tree_hash_root-returns-goal,
+    roots-impl-TreeHash-for-u32-tree_hash_root-returns-goal,
+    roots-impl-TreeHash-for-u64-tree_hash_root-returns-goal,
+    roots-impl-TreeHash-for-u8-tree_hash_root-returns-goal
+from Rattle.ssz.crate.proofs.Listed use both, weigh, weigh-fixed, weigh-four, weigh-variable
+from Rattle.ssz.crate.proofs.Packing use same_row
+from Rattle.ssz.crate.proofs.Rows use count-packed, each_chunk, one_chunk
+from Rattle.ssz.specs use
+    AreRoots, Each, Fill, IsBytesRoot, IsItemsRoot, IsPacked, bitvector, boolean, is_positive, is_some, little, number, room, serialize_all
+from RattleGenerated.Prelude use
+    Bool, List, Option, Some, [], false, inl, inr, length, min, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from std.List use append-nil
+from std.Option use none, some
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+pub merkle-impl-MerkleLaws-for-Merkle-bytes_root-returns {𝓁} : merkle-impl-MerkleLaws-for-Merkle-bytes_root-returns-goal {𝓁}
+merkle-impl-MerkleLaws-for-Merkle-bytes_root-returns known room_for =
+    let bytes = known.args.bytes.now in
+    let same : known.deref.result.now ≡ known.chunks_of.result = grind (with_elements, known.deref.ensures.value) in
+    let packed = subst (IsPacked bytes) (sym same) known.chunks_of.ensures.value in
+    let each = each_chunk known.deref.result.now known.deref.range-items-length in
+    let count = count-packed bytes known.deref.result.now each packed in
+    (known.deref.result.now, each, packed, known.merkleize.ensures.value (omega only (count, room_for)))
+
+pub roots-impl-TreeHash-for-u8-tree_hash_root-returns {𝓁} : roots-impl-TreeHash-for-u8-tree_hash_root-returns-goal {𝓁}
+roots-impl-TreeHash-for-u8-tree_hash_root-returns known _ small _ =
+    subst (IsBytesRoot 1 (little 1 known.args.self.now)) (sym known.number_chunk.ensures.value)
+      (one_chunk 1 known.args.self.now omega omega (omega only small))
+
+pub roots-impl-TreeHash-for-u16-tree_hash_root-returns {𝓁} : roots-impl-TreeHash-for-u16-tree_hash_root-returns-goal {𝓁}
+roots-impl-TreeHash-for-u16-tree_hash_root-returns known _ small _ =
+    subst (IsBytesRoot 1 (little 2 known.args.self.now)) (sym known.number_chunk.ensures.value)
+      (one_chunk 2 known.args.self.now omega omega (omega only small))
+
+pub roots-impl-TreeHash-for-u32-tree_hash_root-returns {𝓁} : roots-impl-TreeHash-for-u32-tree_hash_root-returns-goal {𝓁}
+roots-impl-TreeHash-for-u32-tree_hash_root-returns known _ small _ =
+    subst (IsBytesRoot 1 (little 4 known.args.self.now)) (sym known.number_chunk.ensures.value)
+      (one_chunk 4 known.args.self.now omega omega (omega only small))
+
+pub roots-impl-TreeHash-for-u64-tree_hash_root-returns {𝓁} : roots-impl-TreeHash-for-u64-tree_hash_root-returns-goal {𝓁}
+roots-impl-TreeHash-for-u64-tree_hash_root-returns known _ small _ =
+    subst (IsBytesRoot 1 (little 8 known.args.self.now)) (sym known.number_chunk.ensures.value)
+      (one_chunk 8 known.args.self.now omega omega (omega only small))
+
+pub roots-impl-TreeHash-for-bool-tree_hash_root-returns {𝓁} : roots-impl-TreeHash-for-bool-tree_hash_root-returns-goal {𝓁}
+roots-impl-TreeHash-for-bool-tree_hash_root-returns known _ _ _ =
+    let same : boolean known.args.self.now ≡ little 1 known.if-self.value = grind only (known.if-self.branch) in
+    let small : known.if-self.value < 256 = grind only (known.if-self.branch) in
+    subst (λ bytes. IsBytesRoot 1 bytes known.number_chunk.result) (sym same)
+      (subst (IsBytesRoot 1 (little 1 known.if-self.value)) (sym known.number_chunk.ensures.value)
+        (one_chunk 1 known.if-self.value omega omega (omega only small)))
+
+bits_fit : (count limit size : ℕ) → size ≡ (count + 7) / 8 → count ≤ limit → (size + 31) / 32 ≤ (limit + 255) / 256
+bits_fit count limit size is most = omega
+
+up_to : (n : ℕ) → div_ceil n 256 ≡ (n + 255) / 256
+up_to n = grind
+
+pub roots-impl-TreeHash-for-BitVector-N-tree_hash_root-returns {𝓁} : roots-impl-TreeHash-for-BitVector-N-tree_hash_root-returns-goal {𝓁}
+roots-impl-TreeHash-for-BitVector-N-tree_hash_root-returns generics known _ good _ =
+    let N = generics.N in
+    let bytes = known.args.self.now.bytes in
+    let same : known.deref.result.now ≡ bytes = grind (with_elements, known.deref.ensures.value) in
+    let limit : known.div_ceil.result ≡ (N + 255) / 256 = known.div_ceil.ensures.value ∙ up_to N in
+    let fits : (length known.deref.result.now + 31) / 32 ≤ known.div_ceil.result =
+      (let it = bits_fit N N (length bytes) good.0 omega in let size = ap length same in omega only (it, size, limit)) in
+    subst (λ l. IsBytesRoot l (bitvector N (number bytes)) known.bytes_root.result) limit
+      (subst (λ b. IsBytesRoot known.div_ceil.result b known.bytes_root.result) (same ∙ sym (same_row N bytes good))
+        (known.bytes_root.ensures.value fits))
+
+pub roots-impl-TreeHash-for-BitList-N-tree_hash_root-returns {𝓁} : roots-impl-TreeHash-for-BitList-N-tree_hash_root-returns-goal {𝓁}
+roots-impl-TreeHash-for-BitList-N-tree_hash_root-returns generics known _ (good, most) _ =
+    let N = generics.N in
+    let count = known.args.self.now.count in
+    let bytes = known.args.self.now.bytes in
+    let same : known.deref.result.now ≡ bytes = grind (with_elements, known.deref.ensures.value) in
+    let limit : known.div_ceil.result ≡ (N + 255) / 256 = known.div_ceil.ensures.value ∙ up_to N in
+    let fits : (length known.deref.result.now + 31) / 32 ≤ known.div_ceil.result =
+      (let it = bits_fit count N (length bytes) good.0 most in let size = ap length same in omega only (it, size, limit)) in
+    (known.bytes_root-body.result,
+      subst (λ l. IsBytesRoot l (bitvector count (number bytes)) known.bytes_root-body.result) limit
+        (subst (λ b. IsBytesRoot known.div_ceil.result b known.bytes_root-body.result) (same ∙ sym (same_row count bytes good))
+          (known.bytes_root-body.ensures.value fits)),
+      known.mix_in_length.ensures.value)
+
+-- ---- Elements
+
+weigh-each : {A : Type 0} (V : A → Type 0) (f : A → List ℕ) (width : ℕ) (values : List A) →
+    ((value : A) → V value → length (f value) ≡ width) → Each V values → weigh f 0 values ≡ length values * width
+weigh-each V f width [] sized each = omega
+weigh-each V f width (value ∷ values) sized each =
+    grind (weigh-each V f width values sized each.1, sized value each.0)
+
+weigh-least : {A : Type 0} (f : A → List ℕ) (size : Option ℕ) (values : List A) →
+    weigh f 0 values ≤ length (serialize_all size f values)
+weigh-least f (some c) values = omega (weigh-fixed f (some c) values refl)
+weigh-least f none values = omega (weigh-variable f none values refl, weigh-four f values)
+
+fill_some : (size : Option ℕ) (per_chunk : ℕ) → Fill size per_chunk → is_some size ≡ true
+fill_some size per_chunk fill = grind
+
+fill_limit : (size : Option ℕ) (per_chunk count held : ℕ) → Fill size per_chunk → held ≤ count →
+    (div_ceil count per_chunk ≡ (count * room size + 31) / 32) × ((held * room size + 31) / 32 ≤ (count * room size + 31) / 32)
+      × (per_chunk ≡ 0 → ⊥)
+fill_limit size per_chunk count held fill most =
+    elim fill [
+      | inl it ↦ rw (it.0, it.1) (grind, omega, omega)
+      | inr (inl it) ↦ rw (it.0, it.1) (grind, omega, omega)
+      | inr (inr (inl it)) ↦ rw (it.0, it.1) (grind, omega, omega)
+      | inr (inr (inr (inl it))) ↦ rw (it.0, it.1) (grind, omega, omega)
+      | inr (inr (inr (inr it))) ↦ rw (it.0, it.1) (grind, omega, omega) ]
+
+pub roots-impl-ItemLaws-T-for-Merkle-items_root-returns-then-is_basic {𝓁} : roots-impl-ItemLaws-T-for-Merkle-items_root-returns-then-is_basic-goal {𝓁}
+roots-impl-ItemLaws-T-for-Merkle-items_root-returns-then-is_basic generics known is_known good most small =
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let items = known.args.items.now in
+    let count = known.args.count in
+    let two = both generics.T-Meaning.known (is_positive size) is_known in
+    let basic : generics.T-Rooted.basic ≡ true = sym known.is_basic.ensures.value ∙ known.if-is_basic.is in
+    let factor = known.tree_hash_packing_factor-per_chunk.ensures in
+    let fill = factor.fill two.0 basic in
+    let (limit, fits, positive) = fill_limit size known.tree_hash_packing_factor-per_chunk.result count (length items) fill most in
+    let written = serialize_all size f items in
+    let whole : length written ≡ length items * room size =
+      weigh-fixed f size items (fill_some size known.tree_hash_packing_factor-per_chunk.result fill)
+      ∙ weigh-each generics.T-Meaning.valid f (room size) items (factor.sized two.0 basic) good in
+    let same : known.deref.result.now ≡ written =
+      grind (with_elements, known.deref.ensures.value, known.as_ssz_bytes.ensures.value is_known good small) in
+    let at : known.if-per_chunk-eq0.limit ≡ (count * room size + 31) / 32 =
+      elim known.if-per_chunk-eq0.branch [
+        | inl way ↦ absurd (positive way.if-per_chunk-eq0.is)
+        | inr way ↦ way.limit-is ∙ way.div_ceil-limit.ensures.value ∙ limit ] in
+    let enough_room : (length known.deref.result.now + 31) / 32 ≤ known.if-per_chunk-eq0.limit =
+      (let a = ap (λ l. (length l + 31) / 32) same in let b = ap (λ n. (n + 31) / 32) whole in omega only (a, b, fits, at)) in
+    subst (λ b. IsItemsRoot b size f generics.T-Rooted.has_root count items known.bytes_root.result) (sym basic)
+      (subst (λ l. IsBytesRoot l written known.bytes_root.result) at
+        (subst (λ b. IsBytesRoot known.if-per_chunk-eq0.limit b known.bytes_root.result) same
+          (known.bytes_root.ensures.value enough_room)))
+
+pub roots-impl-ItemLaws-T-for-Merkle-items_root-returns {𝓁} : roots-impl-ItemLaws-T-for-Merkle-items_root-returns-goal {𝓁}
+roots-impl-ItemLaws-T-for-Merkle-items_root-returns generics known is_known good most small =
+    let f = generics.T-Meaning.serial in
+    let size = generics.T-Meaning.size in
+    let Has = generics.T-Rooted.has_root in
+    let items = known.args.items.now in
+    let two = both generics.T-Meaning.known (is_positive size) is_known in
+    let basic : generics.T-Rooted.basic ≡ false = sym known.is_basic.ensures.value ∙ known.if-is_basic.is in
+    let light : weigh f 0 items < 2 ^ 32 = (let least = weigh-least f size items in omega only (least, small)) in
+    let (each, _, count, joined) = known.loop-item.invariant two.0 good light in
+    let ended : known.loop-item.item-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None.is) in
+    let same : known.deref-2.result.now ≡ known.loop-item.roots = grind (with_elements, known.deref-2.ensures.value) in
+    let all : AreRoots Has items known.deref-2.result.now =
+      subst (AreRoots Has items) (append-nil known.loop-item.roots ∙ sym same)
+        (joined [] (subst (λ l. AreRoots Has l []) (sym ended) tt)) in
+    let fits : length known.deref-2.result.now ≤ known.args.count =
+      (let a = ap length same in let b = ap length ended in omega only (a, b, count, most)) in
+    subst (λ b. IsItemsRoot b size f Has known.args.count items known.merkleize.result) (sym basic)
+      (known.deref-2.result.now, all, known.merkleize.ensures.value fits)

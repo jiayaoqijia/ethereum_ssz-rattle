@@ -1,0 +1,72 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of `bounded.rs`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Bounded ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ssz.crate.needs use
+    bounded-impl-Decode-for-FixedVector-T-N-ssz_fixed_len-returns-goal,
+    bounded-impl-Encode-for-FixedVector-T-N-ssz_fixed_len-returns-goal
+from Rattle.ssz.crate.proofs.Listed use both, vector-room, vector-sized, vector-width
+from Rattle.ssz.specs use is_positive, is_some
+from RattleGenerated.Prelude use Bool, false, inl, inr, ltb, min, true, ℕ, ◌&&◌, ◌*◌, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌
+from std.Path use sym, ◌∙◌
+
+three : (a b : Bool) (n : ℕ) → a && b && ltb 0 n ≡ true → (a ≡ true) × (b ≡ true) × (1 ≤ n)
+three a b n is =
+    let first = both (a && b) (ltb 0 n) is in
+    let second = both a b first.0 in (second.0, second.1, grind only (first.1))
+
+pub bounded-impl-Encode-for-FixedVector-T-N-ssz_fixed_len-returns {𝓁} : bounded-impl-Encode-for-FixedVector-T-N-ssz_fixed_len-returns-goal {𝓁}
+bounded-impl-Encode-for-FixedVector-T-N-ssz_fixed_len-returns generics known =
+    let size = generics.T-Meaning.size in
+    let result = known.if-is_ssz_fixed_len.value in
+    record {
+      value = λ is_known.
+        let two = three generics.T-Meaning.known (is_positive size) generics.N is_known in
+        elim known.if-is_ssz_fixed_len.branch [
+          inl way ↦
+            let fixed : is_some size ≡ true =
+              grind_qf only (known.is_ssz_fixed_len.ensures.value two.0, way.if-is_ssz_fixed_len.is) in
+            let product : result ≡ min (known.ssz_fixed_len-each.result * generics.N) (2 ^ 64 - 1) =
+              grind only (way.value-is, way.saturating_mul.ensures.value, known.target-width,
+                known.wide_words.address_space) in
+              vector-width size known.ssz_fixed_len-each.result generics.N result two.2 fixed
+                (known.ssz_fixed_len-each.ensures.value two.0) product
+        | inr way ↦
+            let variable : is_some size ≡ false =
+              grind_qf only (known.is_ssz_fixed_len.ensures.value two.0, way.if-is_ssz_fixed_len.is) in
+              way.value-is ∙ sym (vector-room size generics.N variable) ];
+      sized = λ is_known vector count good is.
+        let two = three generics.T-Meaning.known (is_positive size) generics.N is_known in
+          vector-sized generics.T-Meaning.valid generics.T-Meaning.serial size generics.N
+            (known.ssz_fixed_len-each.ensures.sized two.0) vector.items count good.0 good.1 is;
+    }
+
+pub bounded-impl-Decode-for-FixedVector-T-N-ssz_fixed_len-returns {𝓁} : bounded-impl-Decode-for-FixedVector-T-N-ssz_fixed_len-returns-goal {𝓁}
+bounded-impl-Decode-for-FixedVector-T-N-ssz_fixed_len-returns generics known =
+    let size = generics.T-Meaning.size in
+    let result = known.if-is_ssz_fixed_len.value in
+    record {
+      value = λ is_known.
+        let two = three generics.T-Meaning.known (is_positive size) generics.N is_known in
+        elim known.if-is_ssz_fixed_len.branch [
+          inl way ↦
+            let fixed : is_some size ≡ true =
+              grind_qf only (known.is_ssz_fixed_len.ensures.value two.0, way.if-is_ssz_fixed_len.is) in
+            let product : result ≡ min (known.ssz_fixed_len-each.result * generics.N) (2 ^ 64 - 1) =
+              grind only (way.value-is, way.saturating_mul.ensures.value, known.target-width,
+                known.wide_words.address_space) in
+              vector-width size known.ssz_fixed_len-each.result generics.N result two.2 fixed
+                (known.ssz_fixed_len-each.ensures.value two.0) product
+        | inr way ↦
+            let variable : is_some size ≡ false =
+              grind_qf only (known.is_ssz_fixed_len.ensures.value two.0, way.if-is_ssz_fixed_len.is) in
+              way.value-is ∙ sym (vector-room size generics.N variable) ];
+      sized = λ is_known vector count good is.
+        let two = three generics.T-Meaning.known (is_positive size) generics.N is_known in
+          vector-sized generics.T-Meaning.valid generics.T-Meaning.serial size generics.N
+            (known.ssz_fixed_len-each.ensures.sized two.0) vector.items count good.0 good.1 is;
+    }

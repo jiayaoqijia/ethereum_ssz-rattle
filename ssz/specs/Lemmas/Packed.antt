@@ -1,0 +1,143 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Bytes that hold rows of bits.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ssz.specs.Bits use IsRow, bitlist
+from Rattle.ssz.specs.Lemmas.Slots use length-little, little-number, number-little, reach
+from Rattle.ssz.specs.Reading use AreBytes, number
+from Rattle.ssz.specs.Serialize use little
+from native.Bits use two-pow-le-two-pow, two-pow-pos
+from native.List use length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub number-append : (front back : List ℕ) → number (front ++ back) ≡ number front + reach (length front) * number back
+number-append [] back = omega
+number-append (b ∷ front) back = grind (number-append front back)
+
+pub number-below : (bytes : List ℕ) → AreBytes bytes → number bytes < reach (length bytes)
+number-below [] each = omega
+number-below (b ∷ bytes) each = omega (each.0, number-below bytes each.1)
+
+pub power : (k top : ℕ) → 2 ^ (8 * k + top) ≡ reach k * 2 ^ top
+power zero top = let same : 8 * 0 + top ≡ top = omega in ap (λ n. 2 ^ n) same ∙ omega
+power (suc k) top =
+    let split : 8 * suc k + top ≡ suc (suc (suc (suc (suc (suc (suc (suc (8 * k + top)))))))) = omega in
+    ap (λ n. 2 ^ n) split ∙ omega (power k top)
+
+pub are_bytes-append : (front back : List ℕ) → AreBytes front → AreBytes back → AreBytes (front ++ back)
+are_bytes-append [] back one other = other
+are_bytes-append (b ∷ front) back one other = (one.0, are_bytes-append front back one.1 other)
+
+pub front-bytes : (front back : List ℕ) → AreBytes (front ++ back) → AreBytes front × AreBytes back
+front-bytes [] back each = (tt, each)
+front-bytes (b ∷ front) back each = let rest = front-bytes front back each.1 in ((each.0, rest.0), rest.1)
+
+-- A row whose last byte holds `top` bits
+pub closed : (front : List ℕ) (last top : ℕ) → top < 8 → last < 2 ^ top → AreBytes front →
+    bitlist (8 * length front + top) (number front + reach (length front) * last) ≡ front ++ [ last + 2 ^ top ]
+closed front last top small low each =
+    let k = length front in
+    let byte : last + 2 ^ top < 256 = (let most = two-pow-le-two-pow top 7 omega in omega only (low, most)) in
+    let all : AreBytes (front ++ [ last + 2 ^ top ]) = are_bytes-append front [ last + 2 ^ top ] each (byte, tt) in
+    let size : (8 * k + top) / 8 + 1 ≡ length (front ++ [ last + 2 ^ top ]) = omega (length-append front [ last + 2 ^ top ]) in
+    let sum : number front + reach k * last + 2 ^ (8 * k + top) ≡ number (front ++ [ last + 2 ^ top ]) =
+      grind only (power k top, number-append front [ last + 2 ^ top ]) in
+    ap₂ little size sum ∙ little-number (front ++ [ last + 2 ^ top ]) all
+
+-- The size of a row, by its last byte
+pub at_size : (front : List ℕ) (last count : ℕ) → IsRow count (front ++ [ last ]) → (count % 8 ≡ 0 → ⊥) →
+    (count ≡ 8 * length front + count % 8) × (last < 2 ^ (count % 8))
+at_size front last count row some_left =
+    let k = length front in
+    let is : count ≡ 8 * k + count % 8 = omega (row.0, length-append front [ last ]) in
+    let whole : number front + reach k * last < reach k * 2 ^ (count % 8) =
+      omega (row.2, number-append front [ last ], ap (λ n. 2 ^ n) is, power k (count % 8)) in
+    (is, less_by (reach k) last (2 ^ (count % 8)) (omega only whole))
+  where
+    less_by : (k a b : ℕ) → k * a < k * b → a < b
+    less_by k a b less =
+        let cases : (a < b) ⊎ (b ≤ a) = omega in
+        elim cases [ inl it ↦ it | inr it ↦ absurd (grind) ]
+
+pub filled_row : (front : List ℕ) (last top : ℕ) → last < 2 ^ top → AreBytes front →
+    number (front ++ [ last ]) < 2 ^ (8 * length front + top)
+filled_row front last top low each =
+    let k = length front in
+    let below = number-below front each in
+    let room : reach k * last + reach k ≤ reach k * 2 ^ top = grind in
+    omega (number-append front [ last ], below, room, power k top)
+
+-- Two rows of one size and number are the same.
+pub same_bytes : (one other : List ℕ) → length one ≡ length other → AreBytes one → AreBytes other →
+    number one ≡ number other → one ≡ other
+same_bytes one other size a b same = sym (little-number one a) ∙ ap₂ little size same ∙ little-number other b
+
+one_count : (m n a b : ℕ) → a < 2 ^ m → b < 2 ^ n → a + 2 ^ m ≡ b + 2 ^ n → m ≡ n
+one_count m n a b low high same =
+    let cases : (m ≡ n) ⊎ ((suc m ≤ n) ⊎ (suc n ≤ m)) = omega in
+    elim cases [
+      | inl it ↦ it
+      | inr (inl it) ↦ absurd (omega (two-pow-le-two-pow (suc m) n it))
+      | inr (inr it) ↦ absurd (omega (two-pow-le-two-pow (suc n) m it)) ]
+
+fits_list : (count row : ℕ) → row < 2 ^ count → row + 2 ^ count < reach (count / 8 + 1)
+fits_list count row low =
+    let next : 8 * (count / 8 + 1) + 0 ≡ suc (count + (7 - count % 8)) = omega in
+    let whole = power (count / 8 + 1) 0 in
+    let grows = two-pow-le-two-pow (suc count) (suc (count + (7 - count % 8))) omega in
+    omega (whole, grows, ap (λ n. 2 ^ n) next)
+
+-- Two rows with one encoding are the same.
+pub only_row : (m n : ℕ) (one other : List ℕ) → IsRow m one → IsRow n other →
+    bitlist m (number one) ≡ bitlist n (number other) → (one ≡ other) × (m ≡ n)
+only_row m n one other a b same =
+    let numbers : number one + 2 ^ m ≡ number other + 2 ^ n =
+      sym (number-little (m / 8 + 1) (number one + 2 ^ m) (fits_list m (number one) a.2)) ∙ ap number same
+      ∙ number-little (n / 8 + 1) (number other + 2 ^ n) (fits_list n (number other) b.2) in
+    let count : m ≡ n = one_count m n (number one) (number other) a.2 b.2 numbers in
+    (same_bytes one other (a.0 ∙ ap (λ c. (c + 7) / 8) count ∙ sym b.0) a.1 b.1 (omega (numbers, ap (λ c. 2 ^ c) count)), count)
+
+-- What is left when the delimiter is off, if it is not the lowest bit of its byte
+pub opened : (front : List ℕ) (last top : ℕ) → top < 8 → 0 < top → 2 ^ top ≤ last → last < 2 ^ (top + 1) → AreBytes front →
+    IsRow (8 * length front + top) (front ++ [ last - 2 ^ top ])
+      × (front ++ [ last ] ≡ bitlist (8 * length front + top) (number (front ++ [ last - 2 ^ top ])))
+opened front last top small some_left high low each =
+    let k = length front in
+    let rest : last - 2 ^ top < 2 ^ top = omega (doubled top) in
+    let byte : last - 2 ^ top < 256 = (let most = two-pow-le-two-pow top 7 omega in omega only (rest, most)) in
+    let whole : last - 2 ^ top + 2 ^ top ≡ last = omega only high in
+    let value : number (front ++ [ last - 2 ^ top ]) ≡ number front + reach k * (last - 2 ^ top) =
+      number-append front [ last - 2 ^ top ] ∙ ap (λ n. number front + reach k * n) (let z : last - 2 ^ top + 256 * 0 ≡ last - 2 ^ top = omega only in z) in
+    ((omega (length-append front [ last - 2 ^ top ]), are_bytes-append front [ last - 2 ^ top ] each (byte, tt),
+        filled_row front (last - 2 ^ top) top rest each),
+      sym (ap (bitlist (8 * k + top)) value ∙ closed front (last - 2 ^ top) top small rest each
+        ∙ ap (λ n. front ++ [ n ]) whole))
+  where
+    doubled : (n : ℕ) → 2 ^ (n + 1) ≡ 2 * 2 ^ n
+    doubled n = let next : n + 1 ≡ suc n = omega in ap (λ m. 2 ^ m) next ∙ omega
+
+-- The same if it is the lowest one
+pub opened_whole : (front : List ℕ) → AreBytes front →
+    IsRow (8 * length front + 0) front × (front ++ [ 1 ] ≡ bitlist (8 * length front + 0) (number front))
+opened_whole front each =
+    let k = length front in
+    let none_there : number front ≡ number front + reach k * 0 = omega only in
+    ((omega, each, omega (number-below front each, power k 0)),
+      sym (ap (bitlist (8 * k + 0)) none_there ∙ closed front 0 0 omega omega each))
+
+-- The last byte of a bit list isn't zero.
+pub delimited : (front row : List ℕ) (count : ℕ) → AreBytes front → IsRow count row →
+    front ++ [ 0 ] ≡ bitlist count (number row) → ⊥
+delimited front row count each is same =
+    let k = length front in
+    let size : k + 1 ≡ count / 8 + 1 =
+      sym (length-append front [ 0 ]) ∙ ap length same ∙ length-little (count / 8 + 1) (number row + 2 ^ count) in
+    let value : number front + reach k * 0 ≡ number row + 2 ^ count =
+      sym (number-append front [ 0 ]) ∙ ap number same
+      ∙ number-little (count / 8 + 1) (number row + 2 ^ count) (fits_list count (number row) is.2) in
+    let low : 2 ^ (8 * k + 0) ≤ 2 ^ count = two-pow-le-two-pow (8 * k + 0) count (omega only size) in
+    omega only (number-below front each, power k 0, low, value)

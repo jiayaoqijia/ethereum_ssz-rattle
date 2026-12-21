@@ -1,0 +1,47 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of `basic.rs`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Basic ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ssz.crate.needs use
+    basic-impl-Decode-for-u128-from_ssz_bytes-returns-goal,
+    basic-impl-Decode-for-u16-from_ssz_bytes-returns-goal,
+    basic-impl-Decode-for-u32-from_ssz_bytes-returns-goal,
+    basic-impl-Decode-for-u64-from_ssz_bytes-returns-goal,
+    basic-impl-Decode-for-u8-from_ssz_bytes-returns-goal
+from Rattle.ssz.specs.Lemmas.Slots use length-little, number-little
+from RattleGenerated.Prelude use inl, inr
+
+
+pub basic-impl-Decode-for-u8-from_ssz_bytes-returns {𝓁} : basic-impl-Decode-for-u8-from_ssz_bytes-returns-goal {𝓁}
+basic-impl-Decode-for-u8-from_ssz_bytes-returns known =
+    elim known.match-as_array.branch [
+      inl way ↦ record { only_encodings = grind; every_encoding = λ _ value fits is small. grind (number-little 1 value (omega fits)); }
+    | inr way ↦ record { only_encodings = grind; every_encoding = λ _ value fits is small. grind (length-little 1 value); } ]
+
+pub basic-impl-Decode-for-u16-from_ssz_bytes-returns {𝓁} : basic-impl-Decode-for-u16-from_ssz_bytes-returns-goal {𝓁}
+basic-impl-Decode-for-u16-from_ssz_bytes-returns known =
+    elim known.match-as_array.branch [
+      inl way ↦ record { only_encodings = grind; every_encoding = λ _ value fits is small. grind (number-little 2 value fits); }
+    | inr way ↦ record { only_encodings = grind; every_encoding = λ _ value fits is small. grind (length-little 2 value); } ]
+
+pub basic-impl-Decode-for-u32-from_ssz_bytes-returns {𝓁} : basic-impl-Decode-for-u32-from_ssz_bytes-returns-goal {𝓁}
+basic-impl-Decode-for-u32-from_ssz_bytes-returns known =
+    elim known.match-as_array.branch [
+      inl way ↦ record { only_encodings = grind; every_encoding = λ _ value fits is small. grind (number-little 4 value fits); }
+    | inr way ↦ record { only_encodings = grind; every_encoding = λ _ value fits is small. grind (length-little 4 value); } ]
+
+pub basic-impl-Decode-for-u64-from_ssz_bytes-returns {𝓁} : basic-impl-Decode-for-u64-from_ssz_bytes-returns-goal {𝓁}
+basic-impl-Decode-for-u64-from_ssz_bytes-returns known =
+    elim known.match-as_array.branch [
+      inl way ↦ record { only_encodings = grind; every_encoding = λ _ value fits is small. grind (number-little 8 value fits); }
+    | inr way ↦ record { only_encodings = grind; every_encoding = λ _ value fits is small. grind (length-little 8 value); } ]
+
+pub basic-impl-Decode-for-u128-from_ssz_bytes-returns {𝓁} : basic-impl-Decode-for-u128-from_ssz_bytes-returns-goal {𝓁}
+basic-impl-Decode-for-u128-from_ssz_bytes-returns known =
+    elim known.match-as_array.branch [
+      inl way ↦ record { only_encodings = grind; every_encoding = λ _ value fits is small. grind (number-little 16 value fits); }
+    | inr way ↦ record { only_encodings = grind; every_encoding = λ _ value fits is small. grind (length-little 16 value); } ]

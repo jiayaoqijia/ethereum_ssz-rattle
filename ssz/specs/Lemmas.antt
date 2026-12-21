@@ -1,0 +1,9 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- For proofs about containers, in this crate and in those that use it.
+
+pub mod Binding
+pub mod Hashed
+pub mod Packed
+pub mod Slots

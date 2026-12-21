@@ -1,0 +1,12 @@
+# Copyright 2026 The ethereum_ssz-rattle Authors
+# SPDX-License-Identifier: GPL-3.0-only
+
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "sha256",
+    root = "src/total.rt",
+    crate_features = ["simd"],
+    visibility = ["//visibility:public"],
+    deps = ["@rattle//library/std"],
+)

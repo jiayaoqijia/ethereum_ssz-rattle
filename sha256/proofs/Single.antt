@@ -1,0 +1,33 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The operations on one word.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Single ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_or, zero, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.sha256.crate.needs use
+    words-impl-Word-for-u32-choose-returns-goal, words-impl-Word-for-u32-most-returns-goal,
+    words-impl-Word-for-u32-turn-returns-goal
+from Rattle.sha256.crate.proofs.Digits use choose-is, most-is, turned
+from Rattle.core.specs.Numbers.Bits use rotate_right
+from Rattle.sha256.specs use rotr
+from std.Path use ap, ap₂, sym, ◌∙◌, ◌≡◌
+
+pub words-impl-Word-for-u32-choose-returns {𝓁} : words-impl-Word-for-u32-choose-returns-goal {𝓁}
+words-impl-Word-for-u32-choose-returns known k below =
+    choose-is known.args.self known.args.b known.args.c known.ranges.self known.ranges.b known.ranges.c
+
+pub words-impl-Word-for-u32-most-returns {𝓁} : words-impl-Word-for-u32-most-returns-goal {𝓁}
+words-impl-Word-for-u32-most-returns known k below = most-is known.args.self known.args.b known.args.c
+
+rolled : (n x : ℕ) → 0 < n → n < 32 → x < 2 ^ 32 → rotate_right 32 x n ≡ rotr n x
+rolled n x some_turn below small =
+    let back : n % 32 ≡ n = omega only (some_turn, below) in
+    ap (λ k. (x * 2 ^ (32 - k) + x / 2 ^ k) % 2 ^ 32) back ∙ turned n x (omega only below) small
+
+pub words-impl-Word-for-u32-turn-returns {𝓁} : words-impl-Word-for-u32-turn-returns-goal {𝓁}
+words-impl-Word-for-u32-turn-returns known k below =
+    known.rotate_right.ensures.value
+    ∙ rolled known.args.by known.args.self known.requires.0 known.requires.1 known.ranges.self

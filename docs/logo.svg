@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img"
+  aria-label="ethereum_ssz-rattle: a row of bytes below a hash tree, and a check mark, between brackets">
+  <rect width="128" height="128" rx="28" fill="#16213a"/>
+  <g fill="none" stroke="#4f6fa8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M26 34 H16 V94 H26"/>
+    <path d="M102 34 H112 V94 H102"/>
+  </g>
+  <g fill="none" stroke="#7fa7ff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M64 32 L46 52"/>
+    <path d="M64 32 L82 52"/>
+    <path d="M46 52 L36 72"/>
+    <path d="M46 52 L56 72"/>
+    <path d="M82 52 L74 72"/>
+    <path d="M82 52 L92 72"/>
+    <path d="M34 90 H58"/>
+  </g>
+  <g fill="#7fa7ff">
+    <circle cx="64" cy="32" r="6"/>
+    <circle cx="46" cy="52" r="5"/>
+    <circle cx="82" cy="52" r="5"/>
+  </g>
+  <path d="M68 86 L77 96 L94 74" fill="none" stroke="#16213a" stroke-width="17" stroke-linecap="round"
+    stroke-linejoin="round"/>
+  <path d="M68 86 L77 96 L94 74" fill="none" stroke="#5fe3a1" stroke-width="8" stroke-linecap="round"
+    stroke-linejoin="round"/>
+</svg>

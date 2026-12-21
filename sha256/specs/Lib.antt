@@ -1,0 +1,12 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- `Fips` is the standard. `Nodes` is what this crate's functions make of it. `Internal` only has names that the
+-- contracts of inner functions use.
+
+pub mod Fips
+pub mod Internal
+pub mod Nodes
+pub from Fips use *
+pub from Internal use *
+pub from Nodes use *

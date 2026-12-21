@@ -1,0 +1,19 @@
+-- Copyright 2026 The ethereum_ssz-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- `Serialize`, `Bits`, `Merkle` and `Roots` are the standard. `Reading` and `Trees` have the words that the contracts of the functions
+-- inside this crate use.
+
+pub mod Bits
+pub mod Lemmas
+pub mod Merkle
+pub mod Reading
+pub mod Roots
+pub mod Serialize
+pub mod Trees
+pub from Bits use *
+pub from Merkle use *
+pub from Reading use *
+pub from Roots use *
+pub from Serialize use *
+pub from Trees use *
